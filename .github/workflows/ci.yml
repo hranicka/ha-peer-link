@@ -36,7 +36,9 @@ jobs:
           python -m json.tool custom_components/peer_link/manifest.json > /dev/null
           python -m json.tool custom_components/peer_link/strings.json > /dev/null
           python -m json.tool custom_components/peer_link/translations/en.json > /dev/null
+          python -m json.tool custom_components/peer_link/translations/cs.json > /dev/null
           python -m json.tool hacs.json > /dev/null
+          node --check custom_components/peer_link/frontend/peer-link-panel.js
           python - <<'EOF'
           import yaml
           from tests.conftest import load_peer_link_submodule

@@ -93,7 +93,100 @@ def install_homeassistant_stubs() -> None:
         name: str = ""
         requires_auth: bool = True
 
+    @dataclass(frozen=True)
+    class StaticPathConfig:
+        url_path: str
+        path: str
+        cache_headers: bool = True
+
     http_mod.HomeAssistantView = HomeAssistantView
+    http_mod.StaticPathConfig = StaticPathConfig
+
+    # homeassistant.components.websocket_api
+    ws_api_mod = _ensure_module("homeassistant.components.websocket_api")
+
+    class ActiveConnection:
+        def __init__(self, *, is_admin: bool = True) -> None:
+            self.user = types.SimpleNamespace(is_admin=is_admin)
+            self.results: list[tuple[int, Any]] = []
+            self.errors: list[tuple[int, str, str]] = []
+            self.events: list[tuple[int, Any]] = []
+            self.subscriptions: dict[int, Any] = {}
+
+        def send_result(self, msg_id: int, result: Any = None) -> None:
+            self.results.append((msg_id, result))
+
+        def send_error(self, msg_id: int, code: str, message: str) -> None:
+            self.errors.append((msg_id, code, message))
+
+        def send_event(self, msg_id: int, event: Any) -> None:
+            self.events.append((msg_id, event))
+
+    def websocket_command(schema):
+        def _decorator(func):
+            func._ws_schema = schema
+            func._ws_command = True
+            return func
+
+        return _decorator
+
+    def require_admin(func):
+        import functools
+        import inspect
+
+        if inspect.iscoroutinefunction(func):
+            @functools.wraps(func)
+            async def _async_wrapped(hass, connection, msg):
+                if not getattr(getattr(connection, "user", None), "is_admin", False):
+                    connection.send_error(msg["id"], "unauthorized", "Unauthorized")
+                    return
+                return await func(hass, connection, msg)
+
+            _async_wrapped._require_admin = True
+            return _async_wrapped
+
+        @functools.wraps(func)
+        def _sync_wrapped(hass, connection, msg):
+            if not getattr(getattr(connection, "user", None), "is_admin", False):
+                connection.send_error(msg["id"], "unauthorized", "Unauthorized")
+                return
+            return func(hass, connection, msg)
+
+        _sync_wrapped._require_admin = True
+        return _sync_wrapped
+
+    def async_response(func):
+        func._ws_async_response = True
+        return func
+
+    def async_register_command(hass, handler):
+        cmds = getattr(hass, "_ws_commands", None)
+        if cmds is None:
+            cmds = []
+            hass._ws_commands = cmds
+        cmds.append(handler)
+
+    ws_api_mod.ActiveConnection = ActiveConnection
+    ws_api_mod.websocket_command = websocket_command
+    ws_api_mod.require_admin = require_admin
+    ws_api_mod.async_response = async_response
+    ws_api_mod.async_register_command = async_register_command
+
+    # homeassistant.components.panel_custom & frontend
+    panel_custom_mod = _ensure_module("homeassistant.components.panel_custom")
+
+    async def async_register_panel(hass, **kwargs):
+        panels = hass.data.setdefault("frontend_panels", {})
+        panels[kwargs["frontend_url_path"]] = kwargs
+
+    panel_custom_mod.async_register_panel = async_register_panel
+
+    frontend_mod = _ensure_module("homeassistant.components.frontend")
+
+    def async_remove_panel(hass, url_path):
+        hass.data.get("frontend_panels", {}).pop(url_path, None)
+
+    frontend_mod.async_remove_panel = async_remove_panel
 
     # homeassistant.helpers.*
     event_mod = _ensure_module("homeassistant.helpers.event")
@@ -122,7 +215,18 @@ def install_homeassistant_stubs() -> None:
     class DeviceInfo(dict):
         pass
 
+    def async_get_dr(hass):
+        return getattr(hass, "device_registry", None)
+
     di_mod.DeviceInfo = DeviceInfo
+    di_mod.async_get = async_get_dr
+
+    ar_mod = _ensure_module("homeassistant.helpers.area_registry")
+
+    def async_get_ar(hass):
+        return getattr(hass, "area_registry", None)
+
+    ar_mod.async_get = async_get_ar
 
     entity_mod = _ensure_module("homeassistant.helpers.entity")
 

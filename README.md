@@ -9,7 +9,9 @@ A lightweight, secure Home Assistant integration for **bidirectional sharing of 
 - **Granular owner-side access control (default-deny):** Decide per entity whether a peer can only read state/allowlisted attributes (`read_only`), call specific services with allowlisted parameters and numeric bounds (`read_write`), or trigger a one-shot script/automation (`execute`).
 - **Granular consumer-side ingestion filters:** Filter which remote entities are created locally using `include`/`exclude` glob patterns and `allowed_modes`.
 - **Native Home Assistant entities:** Remote entities appear as native `sensor`, `binary_sensor`, `button`, `switch`, `light`, `climate`, `cover`, `lock`, and `alarm_control_panel` entities grouped under one Peer Device with a configurable name prefix.
-- **Hybrid UI + YAML:** Configure everything in the Home Assistant UI or declaratively in YAML (`peer_link:` + live `peer_link.reload`).
+- **Dedicated Home Assistant management panel:** Visual sidebar page (**Peer Link**) designed for humans — search and click local entities to share with visual permission/bounds controls, toggle incoming entities offered by the remote peer on/off, view pairing details, and copy ready-to-use YAML snippets.
+- **English & Czech UI:** Full localization (`en` / `cs`) across the sidebar panel, Config Flow, Options Flow, and services.
+- **Hybrid UI + YAML:** Configure everything visually in the **Peer Link** panel (or Settings -> Devices & Services) or declaratively in YAML (`peer_link:` + live `peer_link.reload`).
 
 ## Installation
 
@@ -25,8 +27,12 @@ Install directly inside Home Assistant with one-click updates:
 
 After installing and restarting Home Assistant:
 
-- **Add a peer connection:** **Settings -> Devices & Services -> + Add Integration** (`/config/integrations/dashboard`) -> search **Peer Link**.
-- **Configure exports, import filters, and connection settings:** **Settings -> Devices & Services -> Peer Link** (`/config/integrations/integration/peer_link`) -> click **Configure** on any peer entry.
+- **First-time setup:** **Settings -> Devices & Services -> + Add Integration** (`/config/integrations/dashboard`) -> search **Peer Link** (or add `peer_link:` to `configuration.yaml`).
+- **Dedicated visual management panel (Recommended):** Once at least one peer is added (or `peer_link:` is loaded), open **Peer Link** directly from the Home Assistant **left sidebar** (`/peer-link`, admin-only):
+  - **Shared Out (`exports`):** Search local entities by name, domain, or area; choose **Read only**, **Read & Control**, or **Execute**; tick allowlisted attributes, allowed actions, and min/max safety bounds — no JSON or YAML typing required.
+  - **Incoming (`imports`):** See every entity offered by the remote peer with live one-click On/Off toggles, quick presets (*Accept all*, *Read-only only*, *Block all*), and glob pattern chips.
+  - **Connection & YAML:** View copy-paste server pairing details, update connection settings / rotate secrets, copy the equivalent `peer_link:` YAML snippet (with `!secret` placeholder), or reload YAML peers in one click.
+- **Standard Integration Options Flow:** **Settings -> Devices & Services -> Peer Link** (`/config/integrations/integration/peer_link`) -> **Configure** remains fully supported and stays in sync with the sidebar panel.
 - **Inspect imported devices and entities:** **Settings -> Devices & Services -> Peer Link -> Devices** -> **Peer Link: `<peer_id>`**.
 
 ## Quick Start

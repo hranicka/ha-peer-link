@@ -2,6 +2,18 @@
 
 All notable changes to **Peer Link** are documented here.
 
+## 0.3.0 - 2026-12-26
+
+### Added
+
+- **Dedicated Peer Link sidebar panel (`/peer-link`, admin-only):** Native Home Assistant light/dark-themed management page with zero external CDN dependencies:
+  - **Shared Out ("klikátko"):** Visual local entity browser (search by name/ID/area + domain pills, anti-loop protected), mode cards (`read_only` / `read_write` / `execute`), clickable live attribute chips (flagging sensitive fields), service & parameter checkboxes, and inline min/max numeric safety bounds — no hand-written JSON required.
+  - **Incoming (consumer side):** Displays all entities offered by the remote peer with instant On/Off import toggles, clickable links to native HA entity dialogs, quick presets, and glob pattern chip editors.
+  - **Connection & YAML:** Server pairing helper with one-click copy, secret generator/rotator (never echoing existing secrets), ready-to-copy `peer_link:` YAML snippet (using `!secret` placeholder), and one-click **Reload YAML** for YAML-managed peers.
+  - **Add Peer wizard** right inside the panel plus live WebSocket status updates.
+- **Admin WebSocket API (`panel_api.py`):** `@require_admin`-guarded `peer_link/*` commands backed by the same `PeerConfig` validation and anti-loop engine.
+- **Complete Czech (`cs`) & English (`en`) translations:** Added `translations/cs.json`, selector option labels (`role`, `mode`), service translations, and automatic `en`/`cs` language switching in the Peer Link sidebar panel.
+
 ## 0.2.0 - 2026-12-26
 
 ### Added
