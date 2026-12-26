@@ -30,18 +30,30 @@ A lightweight, secure custom Home Assistant integration for **bidirectional shar
 
 ## Installation
 
-### HACS (Recommended)
-1. Open **HACS -> Integrations -> Custom repositories**.
-2. Add `https://github.com/hranicka/ha-bridge` with category **Integration**.
-3. Install **Peer Link** and restart Home Assistant.
+### Home Assistant Marketplace / HACS (Recommended)
+Install directly from GitHub without copying files or extracting zip archives:
+1. Open **Marketplace** in Home Assistant (e.g. `/marketplace/browse?group=status` or **HACS -> Integrations**).
+2. Open the menu (**⋮**) -> **Custom repositories**, add `https://github.com/hranicka/ha-peer-link` with category **Integration**.
+3. Search for **Peer Link**, click **Download / Install**, and restart Home Assistant.
 
-### Direct Release Zip (Without HACS)
-Download `peer_link.zip` from the [GitHub Releases](https://github.com/hranicka/ha-bridge/releases) page, verify its SHA256 against `peer_link.zip.sha256`, extract it into `/config/custom_components/peer_link` on **both** instances, and restart Home Assistant:
+### Direct Release Zip (Optional, Without Marketplace/HACS)
+If your instance does not use Marketplace/HACS, download `peer_link.zip` and `peer_link.zip.sha256` from [GitHub Releases](https://github.com/hranicka/ha-peer-link/releases), verify the checksum, extract into `/config/custom_components/peer_link`, and restart Home Assistant:
 
 ```bash
+sha256sum -c peer_link.zip.sha256
 mkdir -p /config/custom_components/peer_link
 unzip -o peer_link.zip -d /config/custom_components/peer_link
 ```
+
+## Where to Manage Peer Link in Home Assistant
+
+After installing and restarting Home Assistant:
+- **Add a peer:** Go to **Settings -> Devices & Services -> Add Integration** (`/config/integrations/dashboard`) and search for **Peer Link**.
+- **Manage exports, consumer filters, and connection settings:** Open **Settings -> Devices & Services -> Peer Link** and click **Configure** on any peer entry to:
+  - Edit connection settings, entity prefix, or rotate the shared secret
+  - Add or remove exported local entities (with allowlisted attributes, services, and numeric bounds)
+  - Configure consumer import glob filters (`include`, `exclude`, `allowed_modes`)
+- **View imported entities:** Each connected peer creates a native device **Peer Link: `<peer_id>`** under **Settings -> Devices & Services -> Peer Link -> Devices**.
 
 ## Quick Start
 

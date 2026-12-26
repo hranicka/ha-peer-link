@@ -2,6 +2,13 @@
 
 All notable changes to **Peer Link** (`custom_components/peer_link`) are documented here.
 
+## 0.1.1 - 2026-12-26
+
+### Changed
+
+- Standardized repository and documentation naming to **Peer Link** (`hranicka/ha-peer-link`, domain `peer_link`).
+- Updated `README.md` with Home Assistant Marketplace installation instructions and UI management locations.
+
 ## 0.1.0 - 2026-12-26
 
 ### Added
