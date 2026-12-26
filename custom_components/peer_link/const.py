@@ -45,10 +45,25 @@ CONF_ROLE = "role"
 CONF_URL = "url"
 CONF_SECRET = "secret"
 CONF_ALLOW_INSECURE_WS = "allow_insecure_ws"
+CONF_ALLOWED_NETWORKS = "allowed_networks"
 CONF_ENTITY_PREFIX = "entity_prefix"
 CONF_EXPORTS = "exports"
 CONF_IMPORTS = "imports"
 CONF_MANAGED_BY = "managed_by"
+CONF_PAIRING_CODE = "pairing_code"
+
+PAIRING_CODE_PREFIX = "PL1:"
+
+# RFC 1918 / RFC 4193 / link-local / loopback CIDRs for "LAN & local subnets only" preset
+PRIVATE_LAN_NETWORKS: tuple[str, ...] = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fc00::/7",
+    "fe80::/10",
+    "127.0.0.0/8",
+    "::1/128",
+)
 
 MANAGED_BY_UI = "ui"
 MANAGED_BY_YAML = "yaml"
@@ -188,7 +203,7 @@ PANEL_STATIC_URL = "/peer_link_static"
 PANEL_WEBCOMPONENT_NAME = "peer-link-panel"
 PANEL_TITLE = "Peer Link"
 PANEL_ICON = "mdi:lan-connect"
-PANEL_VERSION = "0.3.0"
+PANEL_VERSION = "0.4.0"
 
 # Protocol message types
 MSG_HELLO = "hello"

@@ -98,10 +98,16 @@ class PeerLinkClient:
                     err.status,
                     err.message,
                 )
+                if hasattr(self._coordinator, "set_last_error"):
+                    self._coordinator.set_last_error(
+                        f"HTTP {err.status}: {err.message}"
+                    )
             except (aiohttp.ClientError, OSError) as err:
                 _LOGGER.warning(
                     "Peer Link connection error for %s: %s", config.peer_id, err
                 )
+                if hasattr(self._coordinator, "set_last_error"):
+                    self._coordinator.set_last_error(str(err))
             except Exception:
                 _LOGGER.exception(
                     "Unexpected error in Peer Link client loop for %s", config.peer_id

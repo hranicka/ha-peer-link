@@ -73,6 +73,25 @@ def _get_direct_peer_ip(request: web.Request) -> str | None:
     return request.remote
 
 
+def _is_ip_allowed(remote_ip: str | None, allowed_networks: tuple[str, ...]) -> bool:
+    """Return True if remote_ip matches at least one CIDR in allowed_networks."""
+    if not allowed_networks:
+        return True
+    if not remote_ip:
+        return False
+    try:
+        addr = ipaddress.ip_address(remote_ip)
+    except ValueError:
+        return False
+    for cidr in allowed_networks:
+        try:
+            if addr in ipaddress.ip_network(cidr, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def _is_request_secure(request: web.Request, trusted_proxies: Any = None) -> bool:
     """Return True if request is TLS-encrypted or forwarded by a trusted HTTPS/WSS proxy.
 
@@ -190,6 +209,21 @@ class PeerLinkWebSocketView(HomeAssistantView):
 
         self._rate_limiter.clear(remote_ip)
 
+        if coordinator.config.allowed_networks and not _is_ip_allowed(
+            remote_ip, coordinator.config.allowed_networks
+        ):
+            _LOGGER.warning(
+                "Rejected Peer Link connection for peer %s from %s: IP not in allowed_networks %s",
+                peer_id,
+                remote_ip,
+                coordinator.config.allowed_networks,
+            )
+            if hasattr(coordinator, "set_last_error"):
+                coordinator.set_last_error(
+                    f"Blocked connection from {remote_ip} (outside allowed_networks)"
+                )
+            return web.Response(status=403, text="Network not allowed")
+
         if not coordinator.config.allow_insecure_ws and not _is_request_secure(
             request, self._get_trusted_proxies()
         ):
@@ -203,6 +237,10 @@ class PeerLinkWebSocketView(HomeAssistantView):
                 getattr(request, "scheme", None),
                 request.headers.get("X-Forwarded-Proto"),
             )
+            if hasattr(coordinator, "set_last_error"):
+                coordinator.set_last_error(
+                    f"Rejected plain ws:// from {remote_ip} (enable allow_insecure_ws on server or use wss://)"
+                )
             return web.Response(status=403, text="TLS required")
 
         ws = web.WebSocketResponse(

@@ -106,6 +106,7 @@ class PeerLinkCoordinator:
         self._send_lock = asyncio.Lock()
         self._connected: bool = False
         self._remote_peer_id: str | None = None
+        self._last_error: str | None = None
 
         self._remote_offered: dict[str, RemoteEntityDescriptor] = {}
         self._remote_descriptors: dict[str, RemoteEntityDescriptor] = {}
@@ -147,6 +148,16 @@ class PeerLinkCoordinator:
     @property
     def remote_peer_id(self) -> str | None:
         return self._remote_peer_id
+
+    @property
+    def last_error(self) -> str | None:
+        return self._last_error
+
+    def set_last_error(self, error: str | None) -> None:
+        """Record the latest transport/handshake error for UI diagnostics."""
+        if self._last_error != error:
+            self._last_error = error
+            self._notify_all()
 
     @property
     def offered_descriptors(self) -> list[RemoteEntityDescriptor]:
@@ -289,6 +300,7 @@ class PeerLinkCoordinator:
         old_ws = self._ws
         self._ws = ws
         self._connected = False
+        self._last_error = None
         if old_ws is not None and old_ws is not ws and not old_ws.closed:
             _LOGGER.info(
                 "Replacing existing WebSocket connection for peer %s", self.peer_id

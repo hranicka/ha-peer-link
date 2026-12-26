@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import base64
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
+import ipaddress
+import json
 import math
 import re
 from typing import Any
@@ -13,6 +16,7 @@ from .const import (
     CONF_ALLOW_INSECURE_WS,
     CONF_ALLOW_SKIP_CONDITION,
     CONF_ALLOWED_MODES,
+    CONF_ALLOWED_NETWORKS,
     CONF_ALLOWED_SERVICES,
     CONF_ATTRIBUTES,
     CONF_BOUNDS,
@@ -39,6 +43,7 @@ from .const import (
     MODE_EXECUTE,
     MODE_READ_ONLY,
     MODE_READ_WRITE,
+    PAIRING_CODE_PREFIX,
     RO_BINARY_SENSOR_DOMAINS,
     ROLE_CLIENT,
     ROLE_SERVER,
@@ -155,6 +160,87 @@ def validate_ws_url(url: Any, *, allow_insecure_ws: bool = False) -> str:
     raise PolicyConfigError(
         f"Unsupported URL scheme {parsed.scheme!r}; expected 'wss://' (or 'ws://' with allow_insecure_ws)"
     )
+
+
+def validate_allowed_networks(raw: Any) -> tuple[str, ...]:
+    """Validate optional CIDR/IP allowlist for incoming server peer connections."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        raise PolicyConfigError(
+            "allowed_networks must be a list of IP addresses or CIDR ranges (e.g. 192.168.0.0/24)"
+        )
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise PolicyConfigError(f"Invalid network entry in allowed_networks: {item!r}")
+        try:
+            net = ipaddress.ip_network(item.strip(), strict=False)
+        except ValueError as err:
+            raise PolicyConfigError(
+                f"Invalid IP or CIDR in allowed_networks {item!r}: {err}"
+            ) from err
+        cidr = str(net)
+        if cidr not in seen:
+            seen.add(cidr)
+            normalized.append(cidr)
+    return tuple(normalized)
+
+
+def encode_pairing_code(
+    *,
+    url: str,
+    client_id: str,
+    secret: str,
+    allow_insecure_ws: bool = False,
+) -> str:
+    """Encode a compact copy-paste client pairing bundle (`PL1:<base64url>`)."""
+    norm_id = validate_peer_id(client_id)
+    norm_secret = validate_secret(secret)
+    norm_url = validate_ws_url(url, allow_insecure_ws=allow_insecure_ws)
+    payload = {
+        "v": 1,
+        "url": norm_url,
+        "client_id": norm_id,
+        "secret": norm_secret,
+        "ws": bool(allow_insecure_ws),
+    }
+    raw_bytes = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(raw_bytes).decode("ascii").rstrip("=")
+    return f"{PAIRING_CODE_PREFIX}{encoded}"
+
+
+def decode_pairing_code(raw: Any) -> dict[str, Any]:
+    """Decode and strictly validate a `PL1:` client pairing code."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise PolicyConfigError("Pairing code must be a non-empty string")
+    text = raw.strip()
+    if not text.startswith(PAIRING_CODE_PREFIX):
+        raise PolicyConfigError(
+            f"Invalid pairing code format (expected prefix {PAIRING_CODE_PREFIX!r})"
+        )
+    b64 = text[len(PAIRING_CODE_PREFIX) :].strip()
+    padding = "=" * (-len(b64) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode(b64 + padding).decode("utf-8")
+        obj = json.loads(decoded)
+    except Exception as err:
+        raise PolicyConfigError(f"Corrupted pairing code: {err}") from err
+    if not isinstance(obj, dict) or obj.get("v") != 1:
+        raise PolicyConfigError("Unsupported pairing code version")
+
+    allow_insecure = bool(obj.get("ws", False))
+    url = validate_ws_url(obj.get("url"), allow_insecure_ws=allow_insecure)
+    client_id = validate_peer_id(obj.get("client_id"))
+    secret = validate_secret(obj.get("secret"))
+    return {
+        CONF_ROLE: ROLE_CLIENT,
+        CONF_URL: url,
+        CONF_CLIENT_ID: client_id,
+        CONF_SECRET: secret,
+        CONF_ALLOW_INSECURE_WS: allow_insecure,
+    }
 
 
 def resolve_target_platform(source_domain: str, mode: str) -> str:
@@ -717,6 +803,7 @@ class PeerConfig:
     export_policy: ExportPolicy
     import_policy: ImportPolicy
     managed_by: str = MANAGED_BY_UI
+    allowed_networks: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(cls, peer_id: str, raw: Mapping[str, Any]) -> PeerConfig:
@@ -758,6 +845,7 @@ class PeerConfig:
         export_policy = ExportPolicy.from_list(raw.get(CONF_EXPORTS, []))
         import_policy = ImportPolicy.from_dict(raw.get(CONF_IMPORTS))
         managed_by = str(raw.get(CONF_MANAGED_BY, MANAGED_BY_UI))
+        allowed_networks = validate_allowed_networks(raw.get(CONF_ALLOWED_NETWORKS))
 
         return cls(
             peer_id=norm_peer_id,
@@ -770,6 +858,7 @@ class PeerConfig:
             export_policy=export_policy,
             import_policy=import_policy,
             managed_by=managed_by,
+            allowed_networks=allowed_networks,
         )
 
     def to_entry_data(self) -> dict[str, Any]:
@@ -787,4 +876,6 @@ class PeerConfig:
         }
         if self.url is not None:
             data[CONF_URL] = self.url
+        if self.allowed_networks:
+            data[CONF_ALLOWED_NETWORKS] = list(self.allowed_networks)
         return data
