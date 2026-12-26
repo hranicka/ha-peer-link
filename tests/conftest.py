@@ -53,10 +53,15 @@ def install_homeassistant_stubs() -> None:
     class HomeAssistant:
         pass
 
+    class ServiceCall:
+        def __init__(self, data: dict[str, Any] | None = None) -> None:
+            self.data = data or {}
+
     def callback(func):
         return func
 
     core.HomeAssistant = HomeAssistant
+    core.ServiceCall = ServiceCall
     core.State = State
     core.Event = Event
     core.callback = callback
@@ -178,8 +183,9 @@ def install_homeassistant_stubs() -> None:
     selector_mod = _ensure_module("homeassistant.helpers.selector")
 
     class _PassthroughSelector:
-        def __init__(self, config=None) -> None:
-            self.config = config
+        def __init__(self, *args, **kwargs) -> None:
+            self.args = args
+            self.kwargs = kwargs
 
         def __call__(self, value):
             return value
