@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to **Peer Link** (`custom_components/peer_link`) are documented here.
+All notable changes to **Peer Link** are documented here.
+
+## 0.2.0 - 2026-12-26
+
+### Added
+
+- Local Home Assistant brand icons (`brand/icon.png`, `brand/icon@2x.png`, `brand/dark_icon.png`, `brand/dark_icon@2x.png`) for light and dark themes.
+- Comprehensive Granular Control guide in `README.md` documenting per-entity owner exports (modes, allowlisted attributes, services, numeric bounds, automation safety) and consumer import filtering in both UI and YAML.
+
+### Changed
+
+- Cleaned up user-facing documentation and metadata to refer cleanly to **Peer Link** without internal path clutter.
 
 ## 0.1.4 - 2026-12-26
 
