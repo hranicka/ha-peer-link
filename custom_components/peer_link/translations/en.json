@@ -47,13 +47,13 @@
       },
       "add_export": {
         "title": "Add or update exported entity",
-        "description": "Expose a local entity to this peer with strict default-deny rules. For read_write, leave allowed_services blank to apply safe domain defaults, or enter a JSON map (e.g. {\"turn_on\": [\"brightness\"], \"turn_off\": []}). {error_detail}",
+        "description": "Expose a local entity to this peer with strict default-deny rules. For read_write, leave allowed_services blank to apply safe domain defaults, or enter a JSON map of service names to allowed payload key lists. {error_detail}",
         "data": {
           "entity_id": "Local entity to export",
           "mode": "Access mode",
           "attributes": "Allowlisted attributes (comma-separated, e.g. changed_by)",
           "allowed_services": "Allowed services JSON (read_write only; optional)",
-          "bounds": "Numeric bounds JSON (read_write only, e.g. {\"temperature\": {\"min\": 16, \"max\": 24}})",
+          "bounds": "Numeric bounds JSON (read_write only; optional min/max map per parameter)",
           "allow_skip_condition": "Allow remote peer to bypass automation conditions (not recommended)"
         }
       },
