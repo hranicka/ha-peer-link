@@ -190,14 +190,14 @@ class PeerLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return PeerLinkOptionsFlow(config_entry)
+        return PeerLinkOptionsFlow()
 
 
 class PeerLinkOptionsFlow(OptionsFlow):
-    """UI Options Flow to manage connection, exports, and consumer import filters."""
+    """UI Options Flow to manage connection, exports, and consumer import filters.
 
-    def __init__(self, config_entry: ConfigEntry) -> None:
-        super().__init__(config_entry)
+    The config entry is provided by HA's base OptionsFlow.config_entry property.
+    """
 
     def _current_merged(self) -> dict[str, Any]:
         return {**self.config_entry.data, **self.config_entry.options}

@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
@@ -97,7 +97,8 @@ async def _async_sync_yaml_peers(
         elif existing.source == SOURCE_IMPORT:
             if existing.data != entry_data:
                 hass.config_entries.async_update_entry(existing, data=entry_data)
-                await hass.config_entries.async_reload(existing.entry_id)
+                if existing.state is not ConfigEntryState.LOADED:
+                    hass.config_entries.async_schedule_reload(existing.entry_id)
         else:
             _LOGGER.warning(
                 "Peer Link peer %s is defined in YAML but already configured via UI; "

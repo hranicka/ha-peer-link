@@ -235,6 +235,9 @@ def install_homeassistant_stubs() -> None:
     ce_mod = _ensure_module("homeassistant.config_entries")
     ce_mod.SOURCE_IMPORT = "import"
     ce_mod.SOURCE_USER = "user"
+    ce_mod.ConfigEntryState = types.SimpleNamespace(
+        LOADED="loaded", NOT_LOADED="not_loaded"
+    )
 
     class ConfigEntry:
         def __init__(
@@ -314,12 +317,13 @@ def install_homeassistant_stubs() -> None:
             return {"type": "menu", "step_id": step_id, "menu_options": menu_options}
 
     class OptionsFlow(ConfigFlow):
-        def __init__(self, config_entry: ConfigEntry | None = None) -> None:
-            super().__init__()
-            self._config_entry = config_entry
+        """Matches HA 2024.11+ OptionsFlow where config_entry is provided by the base class."""
+
+        _config_entry: ConfigEntry | None = None
 
         @property
         def config_entry(self) -> ConfigEntry:
+            assert self._config_entry is not None
             return self._config_entry
 
     class _AbortFlow(Exception):

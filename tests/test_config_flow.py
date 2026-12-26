@@ -70,7 +70,8 @@ async def test_options_flow_exports_anti_loop_and_imports() -> None:
             "imports": {"include": ["*"], "exclude": [], "allowed_modes": ["read_only", "read_write", "execute"]},
         },
     )
-    opts = cf_mod.PeerLinkOptionsFlow(entry)
+    opts = cf_mod.PeerLinkOptionsFlow()
+    opts._config_entry = entry
     opts.hass = SimpleNamespace(
         entity_registry=SimpleNamespace(
             async_get=lambda eid: SimpleNamespace(platform=const.DOMAIN)
@@ -126,7 +127,8 @@ async def test_yaml_managed_entry_aborts_ui_options_and_validates_schema() -> No
         source=SOURCE_IMPORT,
         data={"peer_id": "instance_b", "role": "server", "secret": SECRET},
     )
-    opts = cf_mod.PeerLinkOptionsFlow(yaml_entry)
+    opts = cf_mod.PeerLinkOptionsFlow()
+    opts._config_entry = yaml_entry
     res = await opts.async_step_init()
     assert res == {"type": "abort", "reason": "yaml_managed"}
 
