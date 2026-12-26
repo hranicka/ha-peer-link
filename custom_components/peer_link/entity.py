@@ -38,6 +38,7 @@ class PeerLinkEntity(Entity):
     """Base class for all native entities backed by a remote Peer Link peer."""
 
     _attr_should_poll = False
+    _attr_has_entity_name = False
 
     def __init__(
         self,

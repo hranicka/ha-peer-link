@@ -2,6 +2,12 @@
 
 All notable changes to **Peer Link** (`custom_components/peer_link`) are documented here.
 
+## 0.1.4 - 2026-12-26
+
+### Fixed
+
+- Set `_attr_has_entity_name = False` on `PeerLinkEntity` so imported entities use the configured `entity_prefix` cleanly (`sensor.cabin_temp`) instead of prepending the Peer Device name twice in HA 2026.
+
 ## 0.1.3 - 2026-12-26
 
 ### Fixed
