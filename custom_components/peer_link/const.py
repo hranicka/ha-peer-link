@@ -118,6 +118,78 @@ DEFAULT_RW_SERVICES: dict[str, dict[str, list[str]]] = {
     "alarm_control_panel": {"alarm_arm_away": [], "alarm_arm_home": [], "alarm_disarm": []},
 }
 
+# Rich service & parameter metadata per RW domain for the human-friendly management UI
+DOMAIN_SERVICE_CATALOG: dict[str, dict[str, dict[str, object]]] = {
+    "switch": {
+        "turn_on": {"params": [], "numeric_params": {}},
+        "turn_off": {"params": [], "numeric_params": {}},
+    },
+    "light": {
+        "turn_on": {
+            "params": ["brightness", "color_temp_kelvin", "rgb_color", "hs_color"],
+            "numeric_params": {
+                "brightness": {"min": 0, "max": 255, "step": 1},
+                "color_temp_kelvin": {"min": 1500, "max": 9000, "step": 50},
+            },
+        },
+        "turn_off": {"params": [], "numeric_params": {}},
+    },
+    "climate": {
+        "set_temperature": {
+            "params": ["temperature", "target_temp_low", "target_temp_high"],
+            "numeric_params": {
+                "temperature": {"min": 5.0, "max": 35.0, "step": 0.5},
+                "target_temp_low": {"min": 5.0, "max": 35.0, "step": 0.5},
+                "target_temp_high": {"min": 5.0, "max": 35.0, "step": 0.5},
+            },
+        },
+        "set_hvac_mode": {"params": ["hvac_mode"], "numeric_params": {}},
+        "set_preset_mode": {"params": ["preset_mode"], "numeric_params": {}},
+        "set_fan_mode": {"params": ["fan_mode"], "numeric_params": {}},
+        "turn_on": {"params": [], "numeric_params": {}},
+        "turn_off": {"params": [], "numeric_params": {}},
+    },
+    "cover": {
+        "open_cover": {"params": [], "numeric_params": {}},
+        "close_cover": {"params": [], "numeric_params": {}},
+        "stop_cover": {"params": [], "numeric_params": {}},
+        "set_cover_position": {
+            "params": ["position"],
+            "numeric_params": {
+                "position": {"min": 0, "max": 100, "step": 1},
+            },
+        },
+        "set_cover_tilt_position": {
+            "params": ["tilt_position"],
+            "numeric_params": {
+                "tilt_position": {"min": 0, "max": 100, "step": 1},
+            },
+        },
+    },
+    "lock": {
+        "lock": {"params": [], "numeric_params": {}},
+        "unlock": {"params": [], "numeric_params": {}},
+        "open": {"params": [], "numeric_params": {}},
+    },
+    "alarm_control_panel": {
+        "alarm_arm_away": {"params": ["code"], "numeric_params": {}},
+        "alarm_arm_home": {"params": ["code"], "numeric_params": {}},
+        "alarm_arm_night": {"params": ["code"], "numeric_params": {}},
+        "alarm_arm_vacation": {"params": ["code"], "numeric_params": {}},
+        "alarm_arm_custom_bypass": {"params": ["code"], "numeric_params": {}},
+        "alarm_disarm": {"params": ["code"], "numeric_params": {}},
+        "alarm_trigger": {"params": ["code"], "numeric_params": {}},
+    },
+}
+
+# Custom management sidebar panel
+PANEL_URL_PATH = "peer-link"
+PANEL_STATIC_URL = "/peer_link_static"
+PANEL_WEBCOMPONENT_NAME = "peer-link-panel"
+PANEL_TITLE = "Peer Link"
+PANEL_ICON = "mdi:lan-connect"
+PANEL_VERSION = "0.3.0"
+
 # Protocol message types
 MSG_HELLO = "hello"
 MSG_SNAPSHOT = "snapshot"

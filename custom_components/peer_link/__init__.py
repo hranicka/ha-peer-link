@@ -22,6 +22,8 @@ from .const import (
     SERVICE_RELOAD,
 )
 from .coordinator import PeerLinkCoordinator
+from .panel import async_register_peer_link_panel, async_unregister_peer_link_panel
+from .panel_api import async_notify_panel_subscribers, async_register_ws_commands
 from .policy import PeerConfig, PolicyConfigError
 from .ws_view import PeerLinkWebSocketView
 
@@ -115,6 +117,8 @@ async def _async_sync_yaml_peers(
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Set up Peer Link from configuration.yaml (optional; UI-only works too)."""
     _ensure_domain_data(hass)
+    async_register_ws_commands(hass)
+    await async_register_peer_link_panel(hass)
 
     if DOMAIN in config:
         await _async_sync_yaml_peers(hass, config[DOMAIN])
@@ -124,6 +128,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 
         fresh = await async_integration_yaml_config(hass, DOMAIN)
         await _async_sync_yaml_peers(hass, fresh.get(DOMAIN) if fresh else None)
+        async_notify_panel_subscribers(hass)
 
     if not hass.services.has_service(DOMAIN, SERVICE_RELOAD):
         hass.services.async_register(DOMAIN, SERVICE_RELOAD, _handle_reload)
@@ -140,6 +145,8 @@ def _merged_entry_config(entry: ConfigEntry) -> PeerConfig:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a single Peer Link peer from a ConfigEntry (UI or YAML import)."""
     domain_data = _ensure_domain_data(hass)
+    async_register_ws_commands(hass)
+    await async_register_peer_link_panel(hass)
     peer_config = _merged_entry_config(entry)
 
     coordinator = PeerLinkCoordinator(hass, peer_config)
@@ -149,6 +156,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    unsub_panel = coordinator.add_global_listener(
+        lambda: async_notify_panel_subscribers(hass)
+    )
+    entry.async_on_unload(unsub_panel)
+
     if peer_config.role == ROLE_SERVER:
         domain_data["server_peers"][peer_config.peer_id] = coordinator
     elif peer_config.role == ROLE_CLIENT:
@@ -157,6 +169,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         client.start()
 
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+    async_notify_panel_subscribers(hass)
     return True
 
 
@@ -181,7 +194,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if coordinator is not None:
         await coordinator.async_stop()
 
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    async_notify_panel_subscribers(hass)
+    return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the custom sidebar panel when the last peer entry is deleted."""
+    remaining = [
+        e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id
+    ]
+    if not remaining:
+        async_unregister_peer_link_panel(hass)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

@@ -6,7 +6,10 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "http"
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
   ],
   "documentation": "https://github.com/hranicka/ha-peer-link",
   "integration_type": "hub",
@@ -16,5 +19,5 @@
     "custom_components.peer_link"
   ],
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

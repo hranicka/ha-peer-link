@@ -107,6 +107,7 @@ class PeerLinkCoordinator:
         self._connected: bool = False
         self._remote_peer_id: str | None = None
 
+        self._remote_offered: dict[str, RemoteEntityDescriptor] = {}
         self._remote_descriptors: dict[str, RemoteEntityDescriptor] = {}
         self._remote_states: dict[str, RemoteEntityState] = {}
         self._created_entities: set[str] = set()
@@ -142,6 +143,20 @@ class PeerLinkCoordinator:
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def remote_peer_id(self) -> str | None:
+        return self._remote_peer_id
+
+    @property
+    def offered_descriptors(self) -> list[RemoteEntityDescriptor]:
+        """Return all descriptors offered by the remote peer (including filtered ones)."""
+        return list(self._remote_offered.values())
+
+    def is_entity_imported(self, remote_entity_id: str) -> bool:
+        """Return True if a remote entity passed the consumer import filter."""
+        desc = self._remote_descriptors.get(remote_entity_id)
+        return desc is not None and desc.present_in_manifest
 
     def is_entity_available(self, remote_entity_id: str) -> bool:
         """Fail-safe availability: False whenever disconnected or removed from manifest."""
@@ -380,18 +395,22 @@ class PeerLinkCoordinator:
     def _handle_hello(self, message: dict[str, Any]) -> None:
         self._remote_peer_id = message["peer_id"]
         seen_ids: set[str] = set()
+        offered: dict[str, RemoteEntityDescriptor] = {}
         new_by_platform: dict[str, list[RemoteEntityDescriptor]] = {}
 
         for raw_item in message["entities"]:
             entity_id = raw_item["entity_id"]
             mode = raw_item["mode"]
+            desc = RemoteEntityDescriptor.from_manifest_dict(raw_item)
+            offered[entity_id] = desc
             if not self.config.import_policy.allows(entity_id, mode):
                 continue
             seen_ids.add(entity_id)
-            desc = RemoteEntityDescriptor.from_manifest_dict(raw_item)
             self._remote_descriptors[entity_id] = desc
             if entity_id not in self._created_entities:
                 new_by_platform.setdefault(desc.target_platform, []).append(desc)
+
+        self._remote_offered = offered
 
         # Mark previously imported entities that disappeared from the manifest as unavailable
         for entity_id, existing in self._remote_descriptors.items():
