@@ -709,7 +709,7 @@ class PeerConfig:
 
     peer_id: str
     role: str
-    secret: str
+    secret: str = field(repr=False)
     url: str | None
     client_id: str
     allow_insecure_ws: bool

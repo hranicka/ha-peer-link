@@ -6,6 +6,8 @@ import json
 from typing import Any
 
 from .const import (
+    MAX_ENTITY_ATTRIBUTES,
+    MAX_MANIFEST_ENTITIES,
     MSG_CALL_RESULT,
     MSG_CALL_SERVICE,
     MSG_HELLO,
@@ -146,6 +148,10 @@ def _validate_state_entry(entry: Any) -> dict[str, Any]:
     attributes = entry.get("attributes", {})
     if not isinstance(attributes, dict):
         raise ProtocolError("State attributes must be an object")
+    if len(attributes) > MAX_ENTITY_ATTRIBUTES:
+        raise ProtocolError(
+            f"State attributes exceed limit ({MAX_ENTITY_ATTRIBUTES})"
+        )
     return {"state": state, "attributes": attributes}
 
 
@@ -177,6 +183,10 @@ def parse_message(raw_text: str) -> dict[str, Any]:
         entities = payload.get("entities")
         if not isinstance(entities, list):
             raise ProtocolError("hello message requires an 'entities' list")
+        if len(entities) > MAX_MANIFEST_ENTITIES:
+            raise ProtocolError(
+                f"hello manifest exceeds limit ({MAX_MANIFEST_ENTITIES} entities)"
+            )
         validated_entities = [_validate_entity_descriptor(e) for e in entities]
         return {
             "type": MSG_HELLO,
@@ -189,6 +199,10 @@ def parse_message(raw_text: str) -> dict[str, Any]:
         states = payload.get("states")
         if not isinstance(states, dict):
             raise ProtocolError("snapshot message requires a 'states' object")
+        if len(states) > MAX_MANIFEST_ENTITIES:
+            raise ProtocolError(
+                f"snapshot exceeds limit ({MAX_MANIFEST_ENTITIES} entities)"
+            )
         validated_states: dict[str, dict[str, Any]] = {}
         for entity_id, entry in states.items():
             if not isinstance(entity_id, str) or not ENTITY_ID_RE.match(entity_id):

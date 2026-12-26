@@ -69,7 +69,7 @@ def _ensure_domain_data(hass: HomeAssistant) -> dict[str, Any]:
         },
     )
     if not data["view_registered"] and getattr(hass, "http", None) is not None:
-        hass.http.register_view(PeerLinkWebSocketView(data["server_peers"]))
+        hass.http.register_view(PeerLinkWebSocketView(data["server_peers"], hass=hass))
         data["view_registered"] = True
     return data
 

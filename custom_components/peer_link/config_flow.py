@@ -66,7 +66,9 @@ def _generate_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
-def _connection_schema(defaults: dict[str, Any], *, include_peer_id: bool) -> vol.Schema:
+def _connection_schema(
+    defaults: dict[str, Any], *, include_peer_id: bool, mask_secret: bool = False
+) -> vol.Schema:
     fields: dict[Any, Any] = {}
     if include_peer_id:
         fields[vol.Required(CONF_PEER_ID, default=defaults.get(CONF_PEER_ID, ""))] = (
@@ -82,14 +84,20 @@ def _connection_schema(defaults: dict[str, Any], *, include_peer_id: bool) -> vo
             )
         )
     )
-    fields[
-        vol.Required(
-            CONF_SECRET,
-            default=defaults.get(CONF_SECRET) or _generate_secret(),
+    if mask_secret:
+        # Never echo an existing shared secret back to the browser in Options Flow.
+        fields[vol.Optional(CONF_SECRET, default="")] = selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
         )
-    ] = selector.TextSelector(
-        selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
-    )
+    else:
+        fields[
+            vol.Required(
+                CONF_SECRET,
+                default=defaults.get(CONF_SECRET) or _generate_secret(),
+            )
+        ] = selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+        )
     fields[vol.Optional(CONF_URL, default=defaults.get(CONF_URL, ""))] = (
         selector.TextSelector(
             selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
@@ -224,7 +232,9 @@ class PeerLinkOptionsFlow(OptionsFlow):
         if user_input is not None:
             updated = dict(merged)
             updated[CONF_ROLE] = user_input[CONF_ROLE]
-            updated[CONF_SECRET] = user_input[CONF_SECRET]
+            new_secret = str(user_input.get(CONF_SECRET, "")).strip()
+            if new_secret:
+                updated[CONF_SECRET] = new_secret
             updated[CONF_ALLOW_INSECURE_WS] = bool(
                 user_input.get(CONF_ALLOW_INSECURE_WS, False)
             )
@@ -255,6 +265,7 @@ class PeerLinkOptionsFlow(OptionsFlow):
             data_schema=_connection_schema(
                 user_input if user_input is not None else merged,
                 include_peer_id=False,
+                mask_secret=True,
             ),
             errors=errors,
             description_placeholders={"error_detail": error_detail},

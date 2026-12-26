@@ -1,14 +1,20 @@
 """Dedicated Home Assistant WebSocket view for incoming Peer Link connections."""
 from __future__ import annotations
 
+from collections import deque
 import hmac
+import ipaddress
 import logging
+import time
 from typing import Any
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 
 from .const import (
+    AUTH_RATE_LIMIT_MAX_FAILURES,
+    AUTH_RATE_LIMIT_MAX_TRACKED_IPS,
+    AUTH_RATE_LIMIT_WINDOW_SECONDS,
     HEADER_PEER_ID,
     HEADER_PEER_TOKEN,
     MAX_WS_MESSAGE_BYTES,
@@ -24,13 +30,90 @@ _LOGGER = logging.getLogger(__name__)
 _DUMMY_SECRET = "0" * 64
 
 
-def _is_request_secure(request: web.Request) -> bool:
-    """Return True if the request arrived over HTTPS or a TLS-terminating proxy."""
+def _is_trusted_proxy(remote_ip: str | None, trusted_proxies: Any) -> bool:
+    """Return True if remote_ip is loopback or inside HA's configured trusted_proxies."""
+    if not remote_ip:
+        return False
+    try:
+        addr = ipaddress.ip_address(remote_ip)
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return True
+    if not trusted_proxies:
+        return False
+    for proxy in trusted_proxies:
+        try:
+            if isinstance(proxy, (ipaddress.IPv4Network, ipaddress.IPv6Network)):
+                if addr in proxy:
+                    return True
+            elif isinstance(proxy, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
+                if addr == proxy:
+                    return True
+            else:
+                if addr in ipaddress.ip_network(str(proxy), strict=False):
+                    return True
+        except ValueError:
+            continue
+    return False
+
+
+def _is_request_secure(request: web.Request, trusted_proxies: Any = None) -> bool:
+    """Return True if request is TLS-encrypted or forwarded by a trusted HTTPS proxy.
+
+    Never trusts X-Forwarded-Proto from untrusted remote IPs (prevents header spoofing).
+    """
     if request.secure:
         return True
+    if not _is_trusted_proxy(request.remote, trusted_proxies):
+        return False
     forwarded_proto = request.headers.get("X-Forwarded-Proto", "")
     first_proto = forwarded_proto.split(",", 1)[0].strip().lower()
     return first_proto == "https"
+
+
+class _AuthFailureRateLimiter:
+    """Bounded per-IP sliding-window rate limiter for failed WebSocket handshakes."""
+
+    def __init__(
+        self,
+        max_failures: int = AUTH_RATE_LIMIT_MAX_FAILURES,
+        window_seconds: float = AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        max_tracked_ips: int = AUTH_RATE_LIMIT_MAX_TRACKED_IPS,
+    ) -> None:
+        self._max_failures = max_failures
+        self._window = window_seconds
+        self._max_tracked = max_tracked_ips
+        self._failures: dict[str, deque[float]] = {}
+
+    def _prune(self, ip: str, now: float) -> deque[float]:
+        bucket = self._failures.get(ip)
+        if bucket is None:
+            return deque()
+        cutoff = now - self._window
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if not bucket:
+            self._failures.pop(ip, None)
+        return bucket
+
+    def is_limited(self, ip: str) -> bool:
+        now = time.monotonic()
+        return len(self._prune(ip, now)) >= self._max_failures
+
+    def record_failure(self, ip: str) -> None:
+        now = time.monotonic()
+        bucket = self._prune(ip, now)
+        if ip not in self._failures:
+            if len(self._failures) >= self._max_tracked:
+                # Evict oldest tracked key to keep memory strictly bounded
+                oldest_ip = next(iter(self._failures))
+                self._failures.pop(oldest_ip, None)
+            self._failures[ip] = bucket
+        bucket.append(now)
+
+    def clear(self, ip: str) -> None:
+        self._failures.pop(ip, None)
 
 
 class PeerLinkWebSocketView(HomeAssistantView):
@@ -44,11 +127,30 @@ class PeerLinkWebSocketView(HomeAssistantView):
     name = WS_VIEW_NAME
     requires_auth = False
 
-    def __init__(self, server_peers: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        server_peers: dict[str, Any],
+        *,
+        hass: Any = None,
+        rate_limiter: _AuthFailureRateLimiter | None = None,
+    ) -> None:
         self._server_peers = server_peers
+        self._hass = hass
+        self._rate_limiter = rate_limiter or _AuthFailureRateLimiter()
+
+    def _get_trusted_proxies(self) -> Any:
+        http_comp = getattr(self._hass, "http", None) if self._hass is not None else None
+        return getattr(http_comp, "trusted_proxies", None)
 
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Authenticate and upgrade an incoming Peer Link WebSocket connection."""
+        remote_ip = request.remote or "unknown"
+        if self._rate_limiter.is_limited(remote_ip):
+            _LOGGER.warning(
+                "Rate-limited Peer Link connection attempts from %s", remote_ip
+            )
+            return web.Response(status=429, text="Too Many Requests")
+
         peer_id = request.headers.get(HEADER_PEER_ID, "").strip()
         token = request.headers.get(HEADER_PEER_TOKEN, "").strip()
 
@@ -60,19 +162,24 @@ class PeerLinkWebSocketView(HomeAssistantView):
         # Always run constant-time comparison even for unknown peer IDs.
         token_valid = bool(token) and hmac.compare_digest(token, expected_secret)
         if coordinator is None or not token_valid:
+            self._rate_limiter.record_failure(remote_ip)
             _LOGGER.warning(
                 "Rejected unauthorized Peer Link connection attempt from %s",
-                request.remote,
+                remote_ip,
             )
             return web.Response(status=401, text="Unauthorized")
 
-        if not coordinator.config.allow_insecure_ws and not _is_request_secure(request):
+        self._rate_limiter.clear(remote_ip)
+
+        if not coordinator.config.allow_insecure_ws and not _is_request_secure(
+            request, self._get_trusted_proxies()
+        ):
             _LOGGER.warning(
                 "Rejected non-TLS Peer Link connection for peer %s from %s "
-                "(configure TLS/reverse proxy with X-Forwarded-Proto: https or "
-                "enable allow_insecure_ws for VPN/LAN)",
+                "(terminate TLS via a trusted proxy with X-Forwarded-Proto: https "
+                "or enable allow_insecure_ws for WireGuard/Tailscale VPN)",
                 peer_id,
-                request.remote,
+                remote_ip,
             )
             return web.Response(status=403, text="TLS required")
 

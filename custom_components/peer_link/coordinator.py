@@ -14,6 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import (
+    MAX_PENDING_OUTBOUND_CALLS,
     MSG_CALL_RESULT,
     MSG_CALL_SERVICE,
     MSG_HELLO,
@@ -118,6 +119,7 @@ class PeerLinkCoordinator:
 
         self._pending_calls: dict[str, asyncio.Future[tuple[bool, str | None]]] = {}
         self._incoming_call_tasks: set[asyncio.Task[None]] = set()
+        self._send_tasks: set[asyncio.Task[None]] = set()
         self._incoming_call_semaphore = asyncio.Semaphore(MAX_CONCURRENT_INCOMING_CALLS)
         self._unsub_state_listener: Callable[[], None] | None = None
 
@@ -254,11 +256,13 @@ class PeerLinkCoordinator:
             self._unsub_state_listener()
             self._unsub_state_listener = None
 
-        for task in list(self._incoming_call_tasks):
+        all_tasks = list(self._incoming_call_tasks) + list(self._send_tasks)
+        for task in all_tasks:
             task.cancel()
-        if self._incoming_call_tasks:
-            await asyncio.gather(*self._incoming_call_tasks, return_exceptions=True)
+        if all_tasks:
+            await asyncio.gather(*all_tasks, return_exceptions=True)
         self._incoming_call_tasks.clear()
+        self._send_tasks.clear()
 
         ws = self._ws
         if ws is not None and not ws.closed:
@@ -346,9 +350,11 @@ class PeerLinkCoordinator:
             attrs = self._export_policy.filter_state_attributes(
                 entity_id, new_state.attributes
             )
-        asyncio.create_task(
+        task = asyncio.create_task(
             self._async_send(build_state_changed(entity_id, state_val, attrs))
         )
+        self._send_tasks.add(task)
+        task.add_done_callback(self._send_tasks.discard)
 
     async def async_handle_message(self, message: dict[str, Any]) -> None:
         """Dispatch a validated incoming protocol message."""
@@ -462,7 +468,9 @@ class PeerLinkCoordinator:
                     err,
                 )
                 await self._async_send(
-                    build_call_result(req_id, ok=False, error=str(err))
+                    build_call_result(
+                        req_id, ok=False, error="Local service execution failed"
+                    )
                 )
                 return
 
@@ -484,6 +492,10 @@ class PeerLinkCoordinator:
         if not self._connected or self._ws is None or self._ws.closed:
             raise HomeAssistantError(
                 f"Cannot call {service} on {remote_entity_id}: peer {self.peer_id} is unavailable"
+            )
+        if len(self._pending_calls) >= MAX_PENDING_OUTBOUND_CALLS:
+            raise HomeAssistantError(
+                f"Too many in-flight service calls to peer {self.peer_id}"
             )
 
         req_id = uuid.uuid4().hex

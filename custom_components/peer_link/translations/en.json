@@ -38,7 +38,7 @@
         "description": "Update transport settings, secret, or entity prefix (leave prefix blank for no prefix). {error_detail}",
         "data": {
           "role": "Connection role",
-          "secret": "Shared 256-bit secret (min 32 characters)",
+          "secret": "New shared 256-bit secret (leave blank to keep current secret)",
           "url": "Remote WebSocket URL (client role only)",
           "client_id": "Client Peer ID sent in X-Peer-Id (optional)",
           "allow_insecure_ws": "Allow plain ws:// (VPN/LAN only)",
