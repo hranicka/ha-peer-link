@@ -1,0 +1,21 @@
+{
+  "domain": "peer_link",
+  "name": "Peer Link",
+  "codeowners": [
+    "@hranicka"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/hranicka/ha-bridge",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/hranicka/ha-bridge/issues",
+  "loggers": [
+    "custom_components.peer_link"
+  ],
+  "requirements": [],
+  "version": "0.1.0",
+  "license": "MIT"
+}
