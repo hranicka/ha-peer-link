@@ -2,6 +2,14 @@
 
 All notable changes to **Peer Link** are documented here.
 
+## 0.5.0 - 2026-12-26
+
+### Added
+
+- **Editable YAML-managed peers:** YAML-imported peers are no longer read-only in the **Peer Link** panel. Exports, import filters, and connection settings can now be edited visually; UI changes are stored as ConfigEntry option overrides layered over the YAML base and persist across `peer_link.reload` calls and restarts.
+- **UI override badge, banner and Reset to YAML action:** Peers with active UI overrides are clearly marked, and the new `peer_link/reset_overrides` WebSocket command discards overrides and reloads the YAML base in one click.
+- **Options Flow for YAML peers:** **Settings → Devices & Services → Peer Link → Configure** now works for YAML-imported peers as well.
+
 ## 0.4.0 - 2026-12-26
 
 ### Added

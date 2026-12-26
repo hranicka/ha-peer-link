@@ -203,7 +203,7 @@ PANEL_STATIC_URL = "/peer_link_static"
 PANEL_WEBCOMPONENT_NAME = "peer-link-panel"
 PANEL_TITLE = "Peer Link"
 PANEL_ICON = "mdi:lan-connect"
-PANEL_VERSION = "0.4.0"
+PANEL_VERSION = "0.5.0"
 
 # Protocol message types
 MSG_HELLO = "hello"

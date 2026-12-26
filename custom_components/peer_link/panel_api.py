@@ -106,7 +106,10 @@ _SENSITIVE_ATTR_SUBSTRINGS: tuple[str, ...] = (
 
 
 def _merged_entry_dict(entry: ConfigEntry) -> dict[str, Any]:
-    return {**entry.data, **entry.options}
+    # Options always contain a full PeerConfig snapshot when UI overrides exist.
+    # Using them as the sole source lets UI edits clear fields that exist in the
+    # YAML base (e.g. allowed_networks or exports) instead of inheriting them.
+    return dict(entry.options) if entry.options else dict(entry.data)
 
 
 def _merged_peer_config(entry: ConfigEntry) -> PeerConfig:
@@ -208,6 +211,7 @@ def _serialize_peer(
     cfg = _merged_peer_config(entry)
     registry = er.async_get(hass)
     managed_by = MANAGED_BY_YAML if entry.source == SOURCE_IMPORT else MANAGED_BY_UI
+    has_ui_overrides = entry.source == SOURCE_IMPORT and bool(entry.options)
 
     exports_payload: list[dict[str, Any]] = []
     for rule in cfg.export_policy.rules.values():
@@ -275,6 +279,7 @@ def _serialize_peer(
         "allowed_networks": list(cfg.allowed_networks),
         "entity_prefix": cfg.entity_prefix,
         "managed_by": managed_by,
+        "has_ui_overrides": has_ui_overrides,
         "has_secret": True,
         "connected": coordinator.connected if coordinator is not None else False,
         "remote_peer_id": coordinator.remote_peer_id if coordinator is not None else None,
@@ -295,7 +300,7 @@ def _get_entry_or_error(
     msg_id: int,
     entry_id: str,
     *,
-    require_ui_managed: bool = True,
+    require_ui_managed: bool = False,
 ) -> ConfigEntry | None:
     entry = hass.config_entries.async_get_entry(entry_id)
     if entry is None or getattr(entry, "domain", DOMAIN) != DOMAIN:
@@ -305,7 +310,7 @@ def _get_entry_or_error(
         connection.send_error(
             msg_id,
             "yaml_managed",
-            "This peer is managed in configuration.yaml. Edit YAML and call peer_link.reload.",
+            "YAML-managed peers must be removed from configuration.yaml instead of deleted in the UI.",
         )
         return None
     return entry
@@ -610,7 +615,7 @@ async def ws_update_connection(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Update connection settings for a UI-managed peer (blank secret keeps existing)."""
+    """Update connection settings for a peer (blank secret keeps existing)."""
     entry = _get_entry_or_error(hass, connection, msg["id"], msg["entry_id"])
     if entry is None:
         return
@@ -673,7 +678,9 @@ async def ws_delete_peer(
     msg: dict[str, Any],
 ) -> None:
     """Delete a UI-managed peer ConfigEntry."""
-    entry = _get_entry_or_error(hass, connection, msg["id"], msg["entry_id"])
+    entry = _get_entry_or_error(
+        hass, connection, msg["id"], msg["entry_id"], require_ui_managed=True
+    )
     if entry is None:
         return
     await hass.config_entries.async_remove(entry.entry_id)
@@ -694,7 +701,7 @@ async def ws_set_exports(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Validate and save the full owner-side exports list for a UI-managed peer."""
+    """Validate and save the full owner-side exports list for a peer."""
     entry = _get_entry_or_error(hass, connection, msg["id"], msg["entry_id"])
     if entry is None:
         return
@@ -749,7 +756,7 @@ async def ws_set_imports(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Validate and save consumer-side import filters for a UI-managed peer."""
+    """Validate and save consumer-side import filters for a peer."""
     entry = _get_entry_or_error(hass, connection, msg["id"], msg["entry_id"])
     if entry is None:
         return
@@ -775,6 +782,36 @@ async def ws_set_imports(
         msg["id"],
         {"ok": True, "imports": peer_cfg.import_policy.to_config_dict()},
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "peer_link/reset_overrides",
+        vol.Required("entry_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_reset_overrides(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Discard UI overrides on a YAML-managed peer and reload its YAML base."""
+    entry = _get_entry_or_error(hass, connection, msg["id"], msg["entry_id"])
+    if entry is None:
+        return
+    if entry.source != SOURCE_IMPORT:
+        connection.send_error(
+            msg["id"],
+            "not_yaml_managed",
+            "Only YAML-managed peers can reset UI overrides to YAML.",
+        )
+        return
+
+    hass.config_entries.async_update_entry(entry, options={})
+    await hass.services.async_call(DOMAIN, SERVICE_RELOAD, {}, blocking=True)
+    connection.send_result(msg["id"], {"ok": True})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "peer_link/reload_yaml"})
@@ -846,6 +883,7 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
         ws_delete_peer,
         ws_set_exports,
         ws_set_imports,
+        ws_reset_overrides,
         ws_reload_yaml,
         ws_subscribe,
     ):

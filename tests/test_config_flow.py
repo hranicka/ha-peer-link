@@ -120,7 +120,7 @@ async def test_options_flow_exports_anti_loop_and_imports() -> None:
 
 
 @pytest.mark.asyncio
-async def test_yaml_managed_entry_aborts_ui_options_and_validates_schema() -> None:
+async def test_yaml_managed_entry_options_flow_and_validates_schema() -> None:
     yaml_entry = ConfigEntry(
         entry_id="entry-yaml",
         unique_id="instance_b",
@@ -129,8 +129,22 @@ async def test_yaml_managed_entry_aborts_ui_options_and_validates_schema() -> No
     )
     opts = cf_mod.PeerLinkOptionsFlow()
     opts._config_entry = yaml_entry
-    res = await opts.async_step_init()
-    assert res == {"type": "abort", "reason": "yaml_managed"}
+    menu = await opts.async_step_init()
+    assert menu["type"] == "menu"
+    assert "connection" in menu["menu_options"]
+
+    # Saving import filters from Options Flow works for YAML-managed peers too
+    res = await opts.async_step_imports(
+        {
+            "include": "sensor.*",
+            "exclude": "sensor.debug_*",
+            "allowed_modes": ["read_only"],
+        }
+    )
+    assert res["type"] == "create_entry"
+    assert res["data"]["imports"]["include"] == ["sensor.*"]
+    assert res["data"]["imports"]["exclude"] == ["sensor.debug_*"]
+    assert res["data"]["imports"]["allowed_modes"] == ["read_only"]
 
     # Validate full handoff YAML schema
     validated = init_mod.CONFIG_SCHEMA(

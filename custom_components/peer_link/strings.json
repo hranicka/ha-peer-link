@@ -28,7 +28,7 @@
     "step": {
       "init": {
         "title": "Configure Peer Link",
-        "description": "Tip: You can also manage exports, incoming entities, and YAML snippets visually in the Peer Link sidebar panel.",
+        "description": "Tip: You can also manage exports, incoming entities, and YAML snippets visually in the Peer Link sidebar panel. YAML-imported peers are editable here too; changes are stored as UI overrides until reset to YAML.",
         "menu_options": {
           "connection": "Connection & naming settings",
           "add_export": "Add or update exported entity",
@@ -83,7 +83,6 @@
       "anti_loop": "Anti-loop protection: {error_detail}"
     },
     "abort": {
-      "yaml_managed": "This peer is managed in configuration.yaml. Edit your YAML and call peer_link.reload.",
       "no_exports": "No entities are currently exported to this peer."
     }
   },

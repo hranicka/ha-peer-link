@@ -98,6 +98,12 @@ async def _async_sync_yaml_peers(
             )
         elif existing.source == SOURCE_IMPORT:
             if existing.data != entry_data:
+                if existing.options:
+                    _LOGGER.info(
+                        "Peer Link YAML peer %s has UI overrides; updated YAML base is kept "
+                        "under the active UI overrides until reset to YAML.",
+                        peer_id,
+                    )
                 hass.config_entries.async_update_entry(existing, data=entry_data)
                 if existing.state is not ConfigEntryState.LOADED:
                     hass.config_entries.async_schedule_reload(existing.entry_id)
@@ -137,7 +143,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 
 
 def _merged_entry_config(entry: ConfigEntry) -> PeerConfig:
-    merged = {**entry.data, **entry.options}
+    merged = dict(entry.options) if entry.options else dict(entry.data)
     peer_id = merged.get(CONF_PEER_ID) or entry.unique_id
     return PeerConfig.from_mapping(peer_id, merged)
 

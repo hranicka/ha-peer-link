@@ -32,6 +32,7 @@ from custom_components.peer_link.panel_api import (
     ws_list_peers,
     ws_local_entities,
     ws_reload_yaml,
+    ws_reset_overrides,
     ws_set_exports,
     ws_set_imports,
     ws_subscribe,
@@ -202,7 +203,7 @@ def test_all_ws_commands_require_admin_and_register_once():
     hass = _make_hass()
     async_register_ws_commands(hass)
     first_count = len(hass._ws_commands)
-    assert first_count == 9
+    assert first_count == 10
     for handler in hass._ws_commands:
         assert getattr(handler, "_ws_command", False) is True
         assert getattr(handler, "_require_admin", False) is True
@@ -277,6 +278,8 @@ async def test_ws_list_never_leaks_secret_and_exposes_offered_entities():
 
     peer = payload["peers"][0]
     assert peer["peer_id"] == "cabin"
+    assert peer["managed_by"] == "ui"
+    assert peer["has_ui_overrides"] is False
     assert peer["has_secret"] is True
     assert "secret" not in peer
     assert peer["connected"] is True
@@ -329,11 +332,19 @@ async def test_ws_local_entities_filters_peer_link_and_flags_sensitive_attrs():
 
 
 @pytest.mark.asyncio
-async def test_ws_crud_exports_imports_connection_and_yaml_guard():
+async def test_ws_crud_exports_imports_connection_and_yaml_overrides():
     ui_entry = _make_ui_entry("cabin")
     yaml_entry = ConfigEntry(
         entry_id="entry_yaml",
-        data=PeerConfig.from_mapping("yaml_peer", {"role": "server", "secret": SECRET_A}).to_entry_data(),
+        data=PeerConfig.from_mapping(
+            "yaml_peer",
+            {
+                "role": "server",
+                "secret": SECRET_A,
+                "allowed_networks": ["192.168.0.0/24"],
+                "exports": [{"entity_id": "sensor.from_yaml", "mode": "read_only"}],
+            },
+        ).to_entry_data(),
         unique_id="yaml_peer",
         source=SOURCE_IMPORT,
         title="Peer: yaml_peer (server, YAML)",
@@ -413,7 +424,7 @@ async def test_ws_crud_exports_imports_connection_and_yaml_guard():
     assert ui_entry.options["secret"] == SECRET_A
     assert ui_entry.options["entity_prefix"] == "chata"
 
-    # YAML peer cannot be mutated via UI
+    # YAML-managed peer can be edited via UI; changes are stored as option overrides
     await ws_set_exports(
         hass,
         conn,
@@ -421,10 +432,77 @@ async def test_ws_crud_exports_imports_connection_and_yaml_guard():
             "id": 14,
             "type": "peer_link/set_exports",
             "entry_id": yaml_entry.entry_id,
-            "exports": [],
+            "exports": [{"entity_id": "climate.living", "mode": "read_only"}],
         },
     )
-    assert conn.errors[-1][0] == 14
+    assert conn.results[-1] == (14, {"ok": True, "exports_count": 1})
+    assert yaml_entry.options["exports"][0]["entity_id"] == "climate.living"
+    assert yaml_entry.data["exports"][0]["entity_id"] == "sensor.from_yaml"
+
+    # Clearing allowed_networks in UI must not resurrect the YAML base value
+    await ws_update_connection(
+        hass,
+        conn,
+        {
+            "id": 140,
+            "type": "peer_link/update_connection",
+            "entry_id": yaml_entry.entry_id,
+            "role": "server",
+            "secret": "",
+            "url": "",
+            "client_id": "",
+            "allow_insecure_ws": False,
+            "allowed_networks": [],
+            "entity_prefix": "yaml_ui",
+        },
+    )
+    assert conn.results[-1] == (140, {"ok": True, "peer_id": "yaml_peer"})
+    assert "allowed_networks" not in yaml_entry.options
+    assert yaml_entry.options["entity_prefix"] == "yaml_ui"
+    assert yaml_entry.data["allowed_networks"] == ["192.168.0.0/24"]
+
+    # Listing surfaces the YAML base together with active UI overrides
+    await ws_list_peers(hass, conn, {"id": 141, "type": "peer_link/list"})
+    listed = {p["peer_id"]: p for p in conn.results[-1][1]["peers"]}
+    assert listed["yaml_peer"]["managed_by"] == "yaml"
+    assert listed["yaml_peer"]["has_ui_overrides"] is True
+    assert listed["yaml_peer"]["exports"][0]["entity_id"] == "climate.living"
+    assert listed["yaml_peer"]["allowed_networks"] == []
+    assert listed["yaml_peer"]["entity_prefix"] == "yaml_ui"
+
+    # Resetting overrides clears options and reloads YAML
+    await ws_reset_overrides(
+        hass,
+        conn,
+        {"id": 142, "type": "peer_link/reset_overrides", "entry_id": yaml_entry.entry_id},
+    )
+    assert conn.results[-1] == (142, {"ok": True})
+    assert yaml_entry.options == {}
+    assert hass.services.calls == [(DOMAIN, "reload", {})]
+
+    await ws_list_peers(hass, conn, {"id": 143, "type": "peer_link/list"})
+    listed = {p["peer_id"]: p for p in conn.results[-1][1]["peers"]}
+    assert listed["yaml_peer"]["has_ui_overrides"] is False
+    assert listed["yaml_peer"]["exports"][0]["entity_id"] == "sensor.from_yaml"
+    assert listed["yaml_peer"]["allowed_networks"] == ["192.168.0.0/24"]
+    assert listed["yaml_peer"]["entity_prefix"] == "yaml_peer"
+
+    # Reset is only available for YAML-managed peers
+    await ws_reset_overrides(
+        hass,
+        conn,
+        {"id": 144, "type": "peer_link/reset_overrides", "entry_id": ui_entry.entry_id},
+    )
+    assert conn.errors[-1][0] == 144
+    assert conn.errors[-1][1] == "not_yaml_managed"
+
+    # YAML-managed peers still cannot be deleted from the UI
+    await ws_delete_peer(
+        hass,
+        conn,
+        {"id": 145, "type": "peer_link/delete_peer", "entry_id": yaml_entry.entry_id},
+    )
+    assert conn.errors[-1][0] == 145
     assert conn.errors[-1][1] == "yaml_managed"
 
     # Create new client peer
@@ -447,7 +525,7 @@ async def test_ws_crud_exports_imports_connection_and_yaml_guard():
 
     # Reload YAML service call
     await ws_reload_yaml(hass, conn, {"id": 16, "type": "peer_link/reload_yaml"})
-    assert hass.services.calls == [(DOMAIN, "reload", {})]
+    assert hass.services.calls == [(DOMAIN, "reload", {}), (DOMAIN, "reload", {})]
 
     # Delete created peer
     await ws_delete_peer(

@@ -5,7 +5,7 @@ import json
 import secrets
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry, ConfigFlow, OptionsFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, selector
 import voluptuous as vol
@@ -240,14 +240,15 @@ class PeerLinkOptionsFlow(OptionsFlow):
     """
 
     def _current_merged(self) -> dict[str, Any]:
-        return {**self.config_entry.data, **self.config_entry.options}
+        return (
+            dict(self.config_entry.options)
+            if self.config_entry.options
+            else dict(self.config_entry.data)
+        )
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        if self.config_entry.source == SOURCE_IMPORT:
-            return self.async_abort(reason="yaml_managed")
-
         return self.async_show_menu(
             step_id="init",
             menu_options=["connection", "add_export", "remove_export", "imports"],

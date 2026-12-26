@@ -20,10 +20,15 @@ const TRANSLATIONS = {
     roleClient: "Client",
     managedUi: "UI",
     managedYaml: "YAML",
+    uiOverridesBadge: "UI override",
     sharedOutCount: "{n} shared",
     receivedCount: "{n} imported",
     yamlBanner:
-      "This peer is managed in configuration.yaml. You can inspect everything here; edit your YAML file and click Reload YAML to apply changes.",
+      "This peer is defined in YAML, but you can still edit it here. UI changes are stored as overrides and take precedence over YAML until you reset them.",
+    yamlOverrideBanner:
+      "UI edits are active for this YAML-defined peer. They override its YAML configuration (even after Reload YAML and restarts) until you reset them to YAML.",
+    resetYamlOverrides: "Reset to YAML",
+    toastOverridesReset: "UI overrides discarded — back to YAML configuration",
     tabExports: "Shared Out",
     tabImports: "Incoming",
     tabConnection: "Connection & YAML",
@@ -235,10 +240,15 @@ const TRANSLATIONS = {
     roleClient: "Klient",
     managedUi: "UI",
     managedYaml: "YAML",
+    uiOverridesBadge: "Přepis z UI",
     sharedOutCount: "{n} sdíleno",
     receivedCount: "{n} přijato",
     yamlBanner:
-      "Toto propojení je spravováno v configuration.yaml. Zde si vše můžete přehledně prohlédnout; změny proveďte v YAML a klikněte na Načíst YAML.",
+      "Toto propojení je definováno v YAML, ale můžete ho zde i upravovat. Změny z UI se uloží jako přepisy a mají přednost před YAML, dokud je nevrátíte na YAML.",
+    yamlOverrideBanner:
+      "Pro toto YAML propojení jsou aktivní úpravy z UI. Mají přednost před YAML konfigurací (i po načtení YAML a restartu), dokud je nevrátíte na YAML.",
+    resetYamlOverrides: "Vrátit na YAML",
+    toastOverridesReset: "Přepisy z UI zrušeny — vráceno na YAML konfiguraci",
     tabExports: "Sdíleno ven",
     tabImports: "Přijímáno",
     tabConnection: "Připojení a YAML",
@@ -815,6 +825,27 @@ class PeerLinkPanel extends HTMLElement {
     }
   }
 
+  async _resetYamlOverrides() {
+    const peer = this._selectedPeer();
+    if (!peer || peer.managed_by !== "yaml") return;
+    this._busy = true;
+    this._error = "";
+    this._render();
+    try {
+      await this._hass.callWS({
+        type: "peer_link/reset_overrides",
+        entry_id: peer.entry_id,
+      });
+      this._showToast(this._t("toastOverridesReset"));
+      await this._loadData();
+    } catch (err) {
+      this._error = (err && err.message) || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
   _defaultServerUrls() {
     const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const browserUrl = `${wsProto}//${window.location.host}${this._meta.ws_endpoint}`;
@@ -1208,7 +1239,7 @@ class PeerLinkPanel extends HTMLElement {
 
   async _toggleOfferedEntity(item) {
     const peer = this._selectedPeer();
-    if (!peer || peer.managed_by === "yaml") return;
+    if (!peer) return;
 
     const include = [...(peer.imports.include || [])];
     const exclude = [...(peer.imports.exclude || [])];
@@ -1341,6 +1372,11 @@ class PeerLinkPanel extends HTMLElement {
                   ? `<span class="pill pill-yaml">${escapeHtml(this._t("managedYaml"))}</span>`
                   : ""
               }
+              ${
+                p.has_ui_overrides
+                  ? `<span class="pill pill-override">${escapeHtml(this._t("uiOverridesBadge"))}</span>`
+                  : ""
+              }
             </div>
             <div class="peer-card-bottom">
               <span class="status-text ${p.connected ? "online" : "offline"}">
@@ -1361,6 +1397,7 @@ class PeerLinkPanel extends HTMLElement {
 
   _renderPeerWorkspace(peer) {
     const isYaml = peer.managed_by === "yaml";
+    const hasUiOverrides = Boolean(peer.has_ui_overrides);
     const exportedCount = (peer.exports || []).length;
     const offeredCount = (peer.remote_offered || []).length;
     const importedCount = (peer.remote_offered || []).filter((r) => r.imported).length;
@@ -1369,9 +1406,17 @@ class PeerLinkPanel extends HTMLElement {
       <section class="workspace">
         ${
           isYaml
-            ? `<div class="alert alert-info">
-                <ha-icon icon="mdi:file-code-outline"></ha-icon>
-                <span>${escapeHtml(this._t("yamlBanner"))}</span>
+            ? `<div class="alert ${hasUiOverrides ? "alert-warn" : "alert-info"}">
+                <ha-icon icon="${hasUiOverrides ? "mdi:tune-variant" : "mdi:file-code-outline"}"></ha-icon>
+                <span>${escapeHtml(this._t(hasUiOverrides ? "yamlOverrideBanner" : "yamlBanner"))}</span>
+                ${
+                  hasUiOverrides
+                    ? `<button class="btn btn-secondary btn-sm alert-action" data-action="reset-yaml-overrides" ${this._busy ? "disabled" : ""}>
+                        <ha-icon icon="mdi:restore"></ha-icon>
+                        <span>${escapeHtml(this._t("resetYamlOverrides"))}</span>
+                      </button>`
+                    : ""
+                }
               </div>`
             : ""
         }
@@ -1412,9 +1457,9 @@ class PeerLinkPanel extends HTMLElement {
         <div class="tab-body">
           ${
             this._activeTab === "exports"
-              ? this._renderExportsTab(peer, isYaml)
+              ? this._renderExportsTab(peer)
               : this._activeTab === "imports"
-                ? this._renderImportsTab(peer, isYaml)
+                ? this._renderImportsTab(peer)
                 : this._renderConnectionTab(peer, isYaml)
           }
         </div>
@@ -1422,7 +1467,7 @@ class PeerLinkPanel extends HTMLElement {
     `;
   }
 
-  _renderExportsTab(peer, isYaml) {
+  _renderExportsTab(peer) {
     const q = this._exportsSearch.trim().toLowerCase();
     const exports = (peer.exports || []).filter((ex) => {
       if (!q) return true;
@@ -1500,19 +1545,15 @@ class PeerLinkPanel extends HTMLElement {
                 ${details.length ? `<div class="meta-chips">${details.join("")}</div>` : ""}
               </div>
             </div>
-            ${
-              !isYaml
-                ? `<div class="entity-actions">
-                    <button class="btn btn-secondary btn-sm" data-edit-export="${escapeHtml(ex.entity_id)}" ${this._busy ? "disabled" : ""}>
-                      <ha-icon icon="mdi:pencil-outline"></ha-icon>
-                      <span>${escapeHtml(this._t("edit"))}</span>
-                    </button>
-                    <button class="btn btn-danger-ghost btn-sm" data-remove-export="${escapeHtml(ex.entity_id)}" title="${escapeHtml(this._t("remove"))}" ${this._busy ? "disabled" : ""}>
-                      <ha-icon icon="mdi:delete-outline"></ha-icon>
-                    </button>
-                  </div>`
-                : ""
-            }
+            <div class="entity-actions">
+              <button class="btn btn-secondary btn-sm" data-edit-export="${escapeHtml(ex.entity_id)}" ${this._busy ? "disabled" : ""}>
+                <ha-icon icon="mdi:pencil-outline"></ha-icon>
+                <span>${escapeHtml(this._t("edit"))}</span>
+              </button>
+              <button class="btn btn-danger-ghost btn-sm" data-remove-export="${escapeHtml(ex.entity_id)}" title="${escapeHtml(this._t("remove"))}" ${this._busy ? "disabled" : ""}>
+                <ha-icon icon="mdi:delete-outline"></ha-icon>
+              </button>
+            </div>
           </div>
         `;
       })
@@ -1527,14 +1568,10 @@ class PeerLinkPanel extends HTMLElement {
               ? `<input class="input search-input" type="search" data-bind="exportsSearch" value="${escapeHtml(this._exportsSearch)}" placeholder="${escapeHtml(this._t("searchExports"))}">`
               : ""
           }
-          ${
-            !isYaml
-              ? `<button class="btn btn-primary" data-action="open-add-export" ${this._busy ? "disabled" : ""}>
-                  <ha-icon icon="mdi:plus"></ha-icon>
-                  <span>${escapeHtml(this._t("addExport"))}</span>
-                </button>`
-              : ""
-          }
+          <button class="btn btn-primary" data-action="open-add-export" ${this._busy ? "disabled" : ""}>
+            <ha-icon icon="mdi:plus"></ha-icon>
+            <span>${escapeHtml(this._t("addExport"))}</span>
+          </button>
         </div>
       </div>
 
@@ -1544,21 +1581,17 @@ class PeerLinkPanel extends HTMLElement {
               <ha-icon icon="mdi:share-variant-outline" class="empty-inline-icon"></ha-icon>
               <h3>${escapeHtml(this._t("noExportsTitle"))}</h3>
               <p>${escapeHtml(this._t("noExportsDesc"))}</p>
-              ${
-                !isYaml
-                  ? `<button class="btn btn-primary" data-action="open-add-export">
-                      <ha-icon icon="mdi:plus"></ha-icon>
-                      <span>${escapeHtml(this._t("addExport"))}</span>
-                    </button>`
-                  : ""
-              }
+              <button class="btn btn-primary" data-action="open-add-export">
+                <ha-icon icon="mdi:plus"></ha-icon>
+                <span>${escapeHtml(this._t("addExport"))}</span>
+              </button>
             </div>`
           : `<div class="entity-list">${rows}</div>`
       }
     `;
   }
 
-  _renderImportsTab(peer, isYaml) {
+  _renderImportsTab(peer) {
     const offered = peer.remote_offered || [];
     const importedCount = offered.filter((o) => o.imported).length;
     const q = this._offeredSearch.trim().toLowerCase();
@@ -1596,7 +1629,7 @@ class PeerLinkPanel extends HTMLElement {
                   <div class="entity-row ${item.imported ? "" : "entity-row-muted"}">
                     <div class="entity-main">
                       <label class="switch" title="${escapeHtml(item.imported ? this._t("importedBadge") : this._t("ignoredBadge"))}">
-                        <input type="checkbox" data-toggle-offered="${escapeHtml(item.entity_id)}" ${item.imported ? "checked" : ""} ${isYaml || this._busy ? "disabled" : ""}>
+                        <input type="checkbox" data-toggle-offered="${escapeHtml(item.entity_id)}" ${item.imported ? "checked" : ""} ${this._busy ? "disabled" : ""}>
                         <span class="slider"></span>
                       </label>
                       <div class="entity-icon-wrap">
@@ -1639,7 +1672,7 @@ class PeerLinkPanel extends HTMLElement {
         (pat) => `
           <span class="pattern-chip">
             <code>${escapeHtml(pat)}</code>
-            ${!isYaml ? `<button data-remove-include="${escapeHtml(pat)}">×</button>` : ""}
+            <button data-remove-include="${escapeHtml(pat)}">×</button>
           </span>
         `
       )
@@ -1650,7 +1683,7 @@ class PeerLinkPanel extends HTMLElement {
         (pat) => `
           <span class="pattern-chip pattern-chip-exclude">
             <code>${escapeHtml(pat)}</code>
-            ${!isYaml ? `<button data-remove-exclude="${escapeHtml(pat)}">×</button>` : ""}
+            <button data-remove-exclude="${escapeHtml(pat)}">×</button>
           </span>
         `
       )
@@ -1681,15 +1714,11 @@ class PeerLinkPanel extends HTMLElement {
       <div class="card">
         <div class="card-header-row">
           <h3>${escapeHtml(this._t("filtersHeading"))}</h3>
-          ${
-            !isYaml
-              ? `<div class="preset-row">
-                  <button class="btn btn-secondary btn-sm" data-import-preset="all" ${this._busy ? "disabled" : ""}>${escapeHtml(this._t("presetAll"))}</button>
-                  <button class="btn btn-secondary btn-sm" data-import-preset="ro" ${this._busy ? "disabled" : ""}>${escapeHtml(this._t("presetReadOnly"))}</button>
-                  <button class="btn btn-secondary btn-sm" data-import-preset="none" ${this._busy ? "disabled" : ""}>${escapeHtml(this._t("presetNone"))}</button>
-                </div>`
-              : ""
-          }
+          <div class="preset-row">
+            <button class="btn btn-secondary btn-sm" data-import-preset="all" ${this._busy ? "disabled" : ""}>${escapeHtml(this._t("presetAll"))}</button>
+            <button class="btn btn-secondary btn-sm" data-import-preset="ro" ${this._busy ? "disabled" : ""}>${escapeHtml(this._t("presetReadOnly"))}</button>
+            <button class="btn btn-secondary btn-sm" data-import-preset="none" ${this._busy ? "disabled" : ""}>${escapeHtml(this._t("presetNone"))}</button>
+          </div>
         </div>
 
         <div class="form-group">
@@ -1699,7 +1728,7 @@ class PeerLinkPanel extends HTMLElement {
               .map(
                 (m) => `
                   <label class="check-pill">
-                    <input type="checkbox" data-import-mode="${m}" ${(draft.allowed_modes || []).includes(m) ? "checked" : ""} ${isYaml ? "disabled" : ""}>
+                    <input type="checkbox" data-import-mode="${m}" ${(draft.allowed_modes || []).includes(m) ? "checked" : ""} ${this._busy ? "disabled" : ""}>
                     <span>${escapeHtml(this._modeLabel(m))}</span>
                   </label>
                 `
@@ -1712,39 +1741,27 @@ class PeerLinkPanel extends HTMLElement {
           <div class="form-group">
             <label class="field-label">${escapeHtml(this._t("includeLabel"))}</label>
             <div class="chip-box">${includeChips || `<span class="muted">—</span>`}</div>
-            ${
-              !isYaml
-                ? `<div class="inline-add">
-                    <input class="input" type="text" id="add-include-input" placeholder="${escapeHtml(this._t("addPatternPlaceholder"))}">
-                    <button class="btn btn-secondary btn-sm" data-action="add-include">${escapeHtml(this._t("addBtn"))}</button>
-                  </div>`
-                : ""
-            }
+            <div class="inline-add">
+              <input class="input" type="text" id="add-include-input" placeholder="${escapeHtml(this._t("addPatternPlaceholder"))}">
+              <button class="btn btn-secondary btn-sm" data-action="add-include">${escapeHtml(this._t("addBtn"))}</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="field-label">${escapeHtml(this._t("excludeLabel"))}</label>
             <div class="chip-box">${excludeChips || `<span class="muted">—</span>`}</div>
-            ${
-              !isYaml
-                ? `<div class="inline-add">
-                    <input class="input" type="text" id="add-exclude-input" placeholder="${escapeHtml(this._t("addPatternPlaceholder"))}">
-                    <button class="btn btn-secondary btn-sm" data-action="add-exclude">${escapeHtml(this._t("addBtn"))}</button>
-                  </div>`
-                : ""
-            }
+            <div class="inline-add">
+              <input class="input" type="text" id="add-exclude-input" placeholder="${escapeHtml(this._t("addPatternPlaceholder"))}">
+              <button class="btn btn-secondary btn-sm" data-action="add-exclude">${escapeHtml(this._t("addBtn"))}</button>
+            </div>
           </div>
         </div>
 
-        ${
-          !isYaml
-            ? `<div class="card-footer">
-                <button class="btn btn-primary" data-action="save-imports" ${this._busy ? "disabled" : ""}>
-                  <ha-icon icon="mdi:content-save-outline"></ha-icon>
-                  <span>${escapeHtml(this._t("saveFilters"))}</span>
-                </button>
-              </div>`
-            : ""
-        }
+        <div class="card-footer">
+          <button class="btn btn-primary" data-action="save-imports" ${this._busy ? "disabled" : ""}>
+            <ha-icon icon="mdi:content-save-outline"></ha-icon>
+            <span>${escapeHtml(this._t("saveFilters"))}</span>
+          </button>
+        </div>
       </div>
     `;
   }
@@ -1813,14 +1830,14 @@ class PeerLinkPanel extends HTMLElement {
         <div class="two-col">
           <div class="form-group">
             <label class="field-label">${escapeHtml(this._t("roleLabel"))}</label>
-            <select class="input" data-conn-field="role" ${isYaml ? "disabled" : ""}>
+            <select class="input" data-conn-field="role">
               <option value="server" ${d.role === "server" ? "selected" : ""}>${escapeHtml(this._t("roleServer"))}</option>
               <option value="client" ${d.role === "client" ? "selected" : ""}>${escapeHtml(this._t("roleClient"))}</option>
             </select>
           </div>
           <div class="form-group">
             <label class="field-label">${escapeHtml(this._t("entityPrefixLabel"))}</label>
-            <input class="input" type="text" data-conn-field="entity_prefix" value="${escapeHtml(d.entity_prefix)}" ${isYaml ? "disabled" : ""}>
+            <input class="input" type="text" data-conn-field="entity_prefix" value="${escapeHtml(d.entity_prefix)}">
             <span class="field-hint">${escapeHtml(this._t("entityPrefixHelp"))}<code id="prefix-preview">${escapeHtml(previewPrefix)}</code></span>
           </div>
         </div>
@@ -1830,69 +1847,57 @@ class PeerLinkPanel extends HTMLElement {
             ? `<div class="two-col">
                 <div class="form-group">
                   <label class="field-label">${escapeHtml(this._t("urlLabel"))}</label>
-                  <input class="input" type="url" data-conn-field="url" value="${escapeHtml(d.url)}" placeholder="${escapeHtml(this._t("urlPlaceholder"))}" ${isYaml ? "disabled" : ""}>
+                  <input class="input" type="url" data-conn-field="url" value="${escapeHtml(d.url)}" placeholder="${escapeHtml(this._t("urlPlaceholder"))}">
                 </div>
                 <div class="form-group">
                   <label class="field-label">${escapeHtml(this._t("clientIdLabel"))}</label>
-                  <input class="input" type="text" data-conn-field="client_id" value="${escapeHtml(d.client_id)}" placeholder="${escapeHtml(peer.peer_id)}" ${isYaml ? "disabled" : ""}>
+                  <input class="input" type="text" data-conn-field="client_id" value="${escapeHtml(d.client_id)}" placeholder="${escapeHtml(peer.peer_id)}">
                   <span class="field-hint">${escapeHtml(this._t("clientIdHelp"))}</span>
                 </div>
               </div>`
             : `<div class="form-group">
                 <div class="card-header-row" style="margin-bottom:6px;">
                   <label class="field-label" style="margin:0;">${escapeHtml(this._t("allowedNetworksLabel"))}</label>
-                  ${
-                    !isYaml
-                      ? `<div class="preset-row">
-                          <button class="btn btn-secondary btn-sm" data-action="conn-preset-lan">${escapeHtml(this._t("presetLanOnly"))}</button>
-                          <button class="btn btn-secondary btn-sm" data-action="conn-preset-any">${escapeHtml(this._t("presetAnyNet"))}</button>
-                        </div>`
-                      : ""
-                  }
+                  <div class="preset-row">
+                    <button class="btn btn-secondary btn-sm" data-action="conn-preset-lan">${escapeHtml(this._t("presetLanOnly"))}</button>
+                    <button class="btn btn-secondary btn-sm" data-action="conn-preset-any">${escapeHtml(this._t("presetAnyNet"))}</button>
+                  </div>
                 </div>
-                <input class="input" type="text" data-conn-field="allowed_networks" value="${escapeHtml(d.allowed_networks)}" placeholder="192.168.0.0/24, 192.168.50.0/24" ${isYaml ? "disabled" : ""}>
+                <input class="input" type="text" data-conn-field="allowed_networks" value="${escapeHtml(d.allowed_networks)}" placeholder="192.168.0.0/24, 192.168.50.0/24">
                 <span class="field-hint">${escapeHtml(this._t("allowedNetworksHelp"))}</span>
               </div>`
         }
 
-        ${
-          !isYaml
-            ? `<div class="form-group">
-                <label class="field-label">${escapeHtml(this._t("secretRotateLabel"))}</label>
-                <div class="inline-add">
-                  <input class="input" type="password" data-conn-field="secret" value="${escapeHtml(d.secret)}" autocomplete="new-password">
-                  <button class="btn btn-secondary btn-sm" data-action="gen-conn-secret">${escapeHtml(this._t("generateSecret"))}</button>
-                  ${
-                    d.secret
-                      ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-secret">${escapeHtml(this._t("copy"))}</button>
-                         ${
-                           d.role === "server"
-                             ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-pairing">${escapeHtml(this._t("copyPairingCode"))}</button>`
-                             : ""
-                         }`
-                      : ""
-                  }
-                </div>
-                <span class="field-hint">${escapeHtml(this._t("secretHelp"))}</span>
-              </div>`
-            : ""
-        }
+        <div class="form-group">
+          <label class="field-label">${escapeHtml(this._t("secretRotateLabel"))}</label>
+          <div class="inline-add">
+            <input class="input" type="password" data-conn-field="secret" value="${escapeHtml(d.secret)}" autocomplete="new-password">
+            <button class="btn btn-secondary btn-sm" data-action="gen-conn-secret">${escapeHtml(this._t("generateSecret"))}</button>
+            ${
+              d.secret
+                ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-secret">${escapeHtml(this._t("copy"))}</button>
+                   ${
+                     d.role === "server"
+                       ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-pairing">${escapeHtml(this._t("copyPairingCode"))}</button>`
+                       : ""
+                   }`
+                : ""
+            }
+          </div>
+          <span class="field-hint">${escapeHtml(this._t("secretHelp"))}</span>
+        </div>
 
         <label class="checkbox-line">
-          <input type="checkbox" data-conn-check="allow_insecure_ws" ${d.allow_insecure_ws ? "checked" : ""} ${isYaml ? "disabled" : ""}>
+          <input type="checkbox" data-conn-check="allow_insecure_ws" ${d.allow_insecure_ws ? "checked" : ""}>
           <span>${escapeHtml(this._t("allowInsecureLabel"))}</span>
         </label>
 
-        ${
-          !isYaml
-            ? `<div class="card-footer">
-                <button class="btn btn-primary" data-action="save-connection" ${this._busy ? "disabled" : ""}>
-                  <ha-icon icon="mdi:content-save-outline"></ha-icon>
-                  <span>${escapeHtml(this._t("saveConnection"))}</span>
-                </button>
-              </div>`
-            : ""
-        }
+        <div class="card-footer">
+          <button class="btn btn-primary" data-action="save-connection" ${this._busy ? "disabled" : ""}>
+            <ha-icon icon="mdi:content-save-outline"></ha-icon>
+            <span>${escapeHtml(this._t("saveConnection"))}</span>
+          </button>
+        </div>
       </div>
 
       <div class="card">
@@ -2423,6 +2428,8 @@ class PeerLinkPanel extends HTMLElement {
           this._loadData();
         } else if (action === "reload-yaml") {
           this._handleReloadYaml();
+        } else if (action === "reset-yaml-overrides") {
+          this._resetYamlOverrides();
         } else if (action === "clear-error") {
           this._error = "";
           this._render();
@@ -2925,10 +2932,11 @@ class PeerLinkPanel extends HTMLElement {
       .btn-danger-ghost:hover:not(:disabled) { background: rgba(219, 68, 55, 0.12); }
 
       .alert {
-        display: flex; align-items: center; gap: 10px;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
         padding: 12px 14px; border-radius: 12px; margin-bottom: 16px;
         font-size: 0.88rem; border: 1px solid transparent;
       }
+      .alert-action { margin-left: auto; flex-shrink: 0; }
       .alert-error { background: rgba(219,68,55,0.12); border-color: rgba(219,68,55,0.35); color: var(--error-color, #db4437); }
       .alert-info { background: rgba(3,155,229,0.12); border-color: rgba(3,155,229,0.35); color: var(--info-color, #039be5); }
       .alert-warn { background: rgba(255,166,0,0.14); border-color: rgba(255,166,0,0.4); color: var(--warning-color, #c97a00); }
@@ -2970,6 +2978,7 @@ class PeerLinkPanel extends HTMLElement {
       }
       .pill-muted { background: var(--secondary-background-color, rgba(127,127,127,0.16)); color: var(--secondary-text-color, #666); }
       .pill-yaml { background: rgba(156,39,176,0.14); color: #ab47bc; }
+      .pill-override { background: rgba(255,166,0,0.18); color: var(--warning-color, #c97a00); }
       .mode-ro { background: rgba(3,155,229,0.16); color: var(--info-color, #039be5); }
       .mode-rw { background: rgba(76,175,80,0.16); color: var(--success-color, #43a047); }
       .mode-exec { background: rgba(171,71,188,0.18); color: #ab47bc; }

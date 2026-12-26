@@ -28,7 +28,7 @@
     "step": {
       "init": {
         "title": "Nastavení Peer Link",
-        "description": "Tip: Sdílené i přijímané entity a YAML konfiguraci můžete pohodlně spravovat také v panelu Peer Link v postranním menu.",
+        "description": "Tip: Sdílené i přijímané entity a YAML konfiguraci můžete pohodlně spravovat také v panelu Peer Link v postranním menu. Propojení načtená z YAML lze zde také upravovat; změny se uloží jako přepisy z UI, dokud je nevrátíte na YAML.",
         "menu_options": {
           "connection": "Nastavení připojení a pojmenování",
           "add_export": "Přidat nebo upravit sdílenou entitu",
@@ -83,7 +83,6 @@
       "anti_loop": "Ochrana proti smyčce: {error_detail}"
     },
     "abort": {
-      "yaml_managed": "Toto propojení je spravováno v configuration.yaml. Upravte YAML a zavolejte akci peer_link.reload.",
       "no_exports": "Pro tuto protistranu zatím nejsou sdíleny žádné entity."
     }
   },
