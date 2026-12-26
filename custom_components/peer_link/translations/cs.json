@@ -6,11 +6,13 @@
         "description": "Nastavte bezpečné obousměrné spojení s jinou instancí Home Assistant. Po přidání můžete sdílené entity pohodlně spravovat v panelu Peer Link v postranním menu. {error_detail}",
         "data": {
           "peer_id": "ID protistrany (místní název vzdáleného HA)",
+          "pairing_code": "Párovací kód ze serveru (volitelné — automaticky vyplní roli, URL, klíč a LAN nastavení)",
           "role": "Role připojení",
-          "secret": "Sdílený 256bitový klíč (min. 32 znaků)",
-          "url": "Vzdálená WebSocket URL (jen pro klienta, např. wss://peer.example.cz/api/peer_link/ws)",
+          "secret": "Sdílený 256bitový klíč (automaticky vygenerován; min. 32 znaků)",
+          "url": "Vzdálená WebSocket URL (jen pro klienta, např. ws://192.168.50.151:8123/api/peer_link/ws nebo wss://...)",
           "client_id": "ID klienta v hlavičce X-Peer-Id (volitelné, výchozí je ID protistrany)",
-          "allow_insecure_ws": "Povolit nešifrované ws:// (pouze pro WireGuard/Tailscale VPN nebo lokální síť)",
+          "allow_insecure_ws": "Povolit nešifrované ws:// (pro lokální LAN / propojené podsítě / WireGuard nebo Tailscale VPN)",
+          "allowed_networks": "Povolené IP / podsítě klienta (jen server, volitelné, např. 192.168.0.0/24)",
           "entity_prefix": "Předpona názvu importovaných entit (výchozí je ID protistrany)"
         }
       }
@@ -42,7 +44,8 @@
           "secret": "Nový sdílený 256bitový klíč (ponechte prázdné pro zachování stávajícího)",
           "url": "Vzdálená WebSocket URL (jen pro klienta)",
           "client_id": "ID klienta v hlavičce X-Peer-Id (volitelné)",
-          "allow_insecure_ws": "Povolit nešifrované ws:// (pouze VPN/LAN)",
+          "allow_insecure_ws": "Povolit nešifrované ws:// (LAN / podsítě / VPN)",
+          "allowed_networks": "Povolené IP / podsítě klienta (jen server, volitelné, např. 192.168.0.0/24)",
           "entity_prefix": "Předpona názvu importovaných entit (prázdné = bez předpony)"
         }
       },

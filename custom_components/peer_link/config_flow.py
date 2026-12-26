@@ -14,6 +14,7 @@ from .const import (
     CONF_ALLOW_INSECURE_WS,
     CONF_ALLOW_SKIP_CONDITION,
     CONF_ALLOWED_MODES,
+    CONF_ALLOWED_NETWORKS,
     CONF_ALLOWED_SERVICES,
     CONF_ATTRIBUTES,
     CONF_BOUNDS,
@@ -27,6 +28,7 @@ from .const import (
     CONF_INCLUDE,
     CONF_MANAGED_BY,
     CONF_MODE,
+    CONF_PAIRING_CODE,
     CONF_PEER_ID,
     CONF_ROLE,
     CONF_SECRET,
@@ -43,7 +45,7 @@ from .const import (
     VALID_MODES,
     VALID_ROLES,
 )
-from .policy import ExportRule, PeerConfig, PolicyConfigError
+from .policy import ExportRule, PeerConfig, PolicyConfigError, decode_pairing_code
 
 
 def _parse_csv(value: str) -> list[str]:
@@ -75,6 +77,11 @@ def _connection_schema(
             selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
             )
+        )
+        fields[
+            vol.Optional(CONF_PAIRING_CODE, default=defaults.get(CONF_PAIRING_CODE, ""))
+        ] = selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
         )
     fields[vol.Required(CONF_ROLE, default=defaults.get(CONF_ROLE, ROLE_SERVER))] = (
         selector.SelectSelector(
@@ -115,6 +122,13 @@ def _connection_schema(
             default=bool(defaults.get(CONF_ALLOW_INSECURE_WS, False)),
         )
     ] = selector.BooleanSelector()
+    raw_nets = defaults.get(CONF_ALLOWED_NETWORKS, "")
+    nets_default = ", ".join(raw_nets) if isinstance(raw_nets, (list, tuple)) else str(raw_nets or "")
+    fields[vol.Optional(CONF_ALLOWED_NETWORKS, default=nets_default)] = (
+        selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+        )
+    )
     fields[
         vol.Optional(
             CONF_ENTITY_PREFIX,
@@ -147,23 +161,40 @@ class PeerLinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 if raw_prefix is None or str(raw_prefix).strip() == ""
                 else str(raw_prefix).strip()
             )
-            candidate: dict[str, Any] = {
-                CONF_ROLE: user_input.get(CONF_ROLE, ROLE_SERVER),
-                CONF_SECRET: user_input.get(CONF_SECRET, ""),
-                CONF_ALLOW_INSECURE_WS: bool(
-                    user_input.get(CONF_ALLOW_INSECURE_WS, False)
-                ),
-                CONF_ENTITY_PREFIX: effective_prefix,
-                CONF_MANAGED_BY: MANAGED_BY_UI,
-            }
-            url_val = str(user_input.get(CONF_URL, "")).strip()
-            if url_val:
-                candidate[CONF_URL] = url_val
-            client_id_val = str(user_input.get(CONF_CLIENT_ID, "")).strip()
-            if client_id_val:
-                candidate[CONF_CLIENT_ID] = client_id_val
-
+            pairing_code = str(user_input.get(CONF_PAIRING_CODE, "")).strip()
             try:
+                if pairing_code:
+                    paired = decode_pairing_code(pairing_code)
+                    candidate: dict[str, Any] = {
+                        **paired,
+                        CONF_ENTITY_PREFIX: effective_prefix,
+                        CONF_MANAGED_BY: MANAGED_BY_UI,
+                    }
+                else:
+                    candidate = {
+                        CONF_ROLE: user_input.get(CONF_ROLE, ROLE_SERVER),
+                        CONF_SECRET: user_input.get(CONF_SECRET, ""),
+                        CONF_ALLOW_INSECURE_WS: bool(
+                            user_input.get(CONF_ALLOW_INSECURE_WS, False)
+                        ),
+                        CONF_ENTITY_PREFIX: effective_prefix,
+                        CONF_MANAGED_BY: MANAGED_BY_UI,
+                    }
+                    url_val = str(user_input.get(CONF_URL, "")).strip()
+                    if url_val:
+                        candidate[CONF_URL] = url_val
+                    client_id_val = str(user_input.get(CONF_CLIENT_ID, "")).strip()
+                    if client_id_val:
+                        candidate[CONF_CLIENT_ID] = client_id_val
+                    raw_nets = user_input.get(CONF_ALLOWED_NETWORKS, "")
+                    nets = (
+                        list(raw_nets)
+                        if isinstance(raw_nets, (list, tuple))
+                        else _parse_csv(str(raw_nets))
+                    )
+                    if nets:
+                        candidate[CONF_ALLOWED_NETWORKS] = nets
+
                 peer_cfg = PeerConfig.from_mapping(peer_id, candidate)
             except PolicyConfigError as err:
                 errors["base"] = "invalid_config"
@@ -252,6 +283,16 @@ class PeerLinkOptionsFlow(OptionsFlow):
                 updated[CONF_CLIENT_ID] = client_id_val
             else:
                 updated.pop(CONF_CLIENT_ID, None)
+            raw_nets = user_input.get(CONF_ALLOWED_NETWORKS, "")
+            nets = (
+                list(raw_nets)
+                if isinstance(raw_nets, (list, tuple))
+                else _parse_csv(str(raw_nets))
+            )
+            if nets:
+                updated[CONF_ALLOWED_NETWORKS] = nets
+            else:
+                updated.pop(CONF_ALLOWED_NETWORKS, None)
 
             try:
                 peer_cfg = PeerConfig.from_mapping(peer_id, updated)

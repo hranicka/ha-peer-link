@@ -74,8 +74,32 @@ const TRANSLATIONS = {
     addBtn: "Add",
     saveFilters: "Save filters",
     pairingInfoTitle: "Pairing details for the remote Client HA",
-    pairingUrlLabel: "Server WebSocket URL",
+    pairingUrlLabel: "External WSS URL (internet / HTTPS)",
+    pairingLocalUrlLabel: "Local LAN / subnet URL (no internet required)",
+    pairingLocalHint: "For direct LAN/subnet ws://, enable 'Allow plain ws://' on both Server and Client.",
     pairingIdLabel: "Expected Client Peer ID (X-Peer-Id)",
+    allowedNetworksLabel: "Allowed client IP / subnet CIDRs (server only, optional)",
+    allowedNetworksHelp: "Comma-separated IPs or subnets, e.g. 192.168.0.0/24. Leave empty to allow any IP.",
+    presetLanOnly: "Private LAN / subnets only (block internet)",
+    presetAnyNet: "Allow any IP",
+    lanProtectedBadge: "Network restricted",
+    netModeLan: "Local network / subnets (LAN only)",
+    netModeLanDesc: "No internet exposure. Enables LAN ws:// and blocks public internet IPs.",
+    netModeWss: "Internet / HTTPS (WSS)",
+    netModeWssDesc: "Encrypted wss:// over your reverse proxy / domain.",
+    pairingCodeLabel: "Paste pairing code from Server (optional, auto-fills settings)",
+    pairingCodePlaceholder: "PL1:eyJ2Ijox...",
+    pairingCodeValid: "Pairing code recognized",
+    pairingCodeInvalid: "Invalid pairing code format",
+    copyPairingCode: "Copy pairing code",
+    pairingReadyTitle: "Server peer created — Pair your Client HA",
+    pairingReadyDesc:
+      "Copy this one-time pairing code and paste it on the Client Home Assistant when adding Peer Link. For security, this code is only shown now.",
+    pairingTargetUrlLabel: "Server URL to include in the pairing code",
+    pairingUseLocal: "Local LAN",
+    pairingUseExternal: "External WSS",
+    done: "Done",
+    lastErrorLabel: "Last connection error",
     copy: "Copy",
     copied: "Copied to clipboard",
     connectionHeading: "Connection & naming settings",
@@ -265,8 +289,32 @@ const TRANSLATIONS = {
     addBtn: "Přidat",
     saveFilters: "Uložit filtry",
     pairingInfoTitle: "Údaje pro spárování na klientském Home Assistantu",
-    pairingUrlLabel: "WebSocket URL tohoto serveru",
+    pairingUrlLabel: "Externí WSS URL (internet / HTTPS)",
+    pairingLocalUrlLabel: "Lokální LAN / podsíťová URL (bez internetu)",
+    pairingLocalHint: "Pro přímé lokální ws:// mezi podsítěmi povolte „Povolit nešifrované ws://“ na serveru i klientovi.",
     pairingIdLabel: "Očekávané ID klienta (X-Peer-Id)",
+    allowedNetworksLabel: "Povolené IP / podsítě klienta (jen server, volitelné)",
+    allowedNetworksHelp: "IP adresy nebo rozsahy CIDR oddělené čárkou, např. 192.168.0.0/24. Prázdné = bez IP omezení.",
+    presetLanOnly: "Pouze lokální síť / podsítě (blokovat internet)",
+    presetAnyNet: "Povolit jakoukoli IP",
+    lanProtectedBadge: "Omezeno na vybrané sítě",
+    netModeLan: "Lokální síť / podsítě (bez internetu)",
+    netModeLanDesc: "Není potřeba vystavovat do internetu. Povolí lokální ws:// a zablokuje přístup z veřejného internetu.",
+    netModeWss: "Internet / HTTPS (WSS)",
+    netModeWssDesc: "Šifrované wss:// přes reverse proxy / doménu.",
+    pairingCodeLabel: "Vložit párovací kód ze serveru (volitelné, vše vyplní automaticky)",
+    pairingCodePlaceholder: "PL1:eyJ2Ijox...",
+    pairingCodeValid: "Párovací kód rozpoznán",
+    pairingCodeInvalid: "Neplatný formát párovacího kódu",
+    copyPairingCode: "Kopírovat párovací kód",
+    pairingReadyTitle: "Server vytvořen — Spárujte klientský Home Assistant",
+    pairingReadyDesc:
+      "Zkopírujte tento jednorázový párovací kód a vložte jej na klientském Home Assistantu při přidávání Peer Link. Z bezpečnostních důvodů se zobrazuje jen teď.",
+    pairingTargetUrlLabel: "URL serveru v párovacím kódu",
+    pairingUseLocal: "Lokální LAN",
+    pairingUseExternal: "Externí WSS",
+    done: "Hotovo",
+    lastErrorLabel: "Poslední chyba spojení",
     copy: "Kopírovat",
     copied: "Zkopírováno do schránky",
     connectionHeading: "Nastavení připojení a pojmenování",
@@ -438,6 +486,45 @@ function generateSecret256() {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function encodePairingCode({ url, client_id, secret, allow_insecure_ws }) {
+  const json = JSON.stringify({
+    v: 1,
+    url,
+    client_id,
+    secret,
+    ws: Boolean(allow_insecure_ws),
+  });
+  const bytes = new TextEncoder().encode(json);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  const b64 = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `PL1:${b64}`;
+}
+
+function decodePairingCodeClient(raw) {
+  const text = String(raw || "").trim();
+  if (!text.startsWith("PL1:")) return null;
+  try {
+    let b64 = text.slice(4).trim().replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const obj = JSON.parse(new TextDecoder().decode(bytes));
+    if (!obj || obj.v !== 1 || !obj.url || !obj.client_id || !obj.secret) return null;
+    return obj;
+  } catch {
+    return null;
+  }
+}
+
+function parseNetworkList(raw) {
+  return String(raw || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function domainIcon(domain, fallbackIcon) {
   if (fallbackIcon && typeof fallbackIcon === "string") return fallbackIcon;
   return DOMAIN_ICONS[domain] || "mdi:cube-outline";
@@ -464,6 +551,17 @@ class PeerLinkPanel extends HTMLElement {
     this._peers = [];
     this._meta = {
       ws_endpoint: "/api/peer_link/ws",
+      local_ws_url: null,
+      external_ws_url: null,
+      private_lan_networks: [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+        "127.0.0.0/8",
+        "::1/128",
+      ],
       rw_domains: [],
       execute_domains: [],
       default_rw_services: {},
@@ -622,6 +720,9 @@ class PeerLinkPanel extends HTMLElement {
       this._peers = res.peers || [];
       this._meta = {
         ws_endpoint: res.ws_endpoint || "/api/peer_link/ws",
+        local_ws_url: res.local_ws_url || null,
+        external_ws_url: res.external_ws_url || null,
+        private_lan_networks: res.private_lan_networks || this._meta.private_lan_networks,
         rw_domains: res.rw_domains || [],
         execute_domains: res.execute_domains || [],
         default_rw_services: res.default_rw_services || {},
@@ -680,6 +781,7 @@ class PeerLinkPanel extends HTMLElement {
         client_id: peer.client_id === peer.peer_id ? "" : peer.client_id || "",
         entity_prefix: peer.entity_prefix || "",
         allow_insecure_ws: Boolean(peer.allow_insecure_ws),
+        allowed_networks: (peer.allowed_networks || []).join(", "),
         secret: "",
       };
     }
@@ -713,17 +815,32 @@ class PeerLinkPanel extends HTMLElement {
     }
   }
 
+  _defaultServerUrls() {
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const browserUrl = `${wsProto}//${window.location.host}${this._meta.ws_endpoint}`;
+    const localUrl =
+      this._meta.local_ws_url ||
+      (browserUrl.startsWith("ws://") ? browserUrl : `ws://<LAN-IP>:8123${this._meta.ws_endpoint}`);
+    const externalUrl =
+      this._meta.external_ws_url ||
+      (browserUrl.startsWith("wss://") ? browserUrl : "");
+    return { localUrl, externalUrl };
+  }
+
   async _openAddPeerModal() {
     this._error = "";
     this._modal = {
       type: "addPeer",
       role: "server",
+      netMode: "lan",
       peer_id: "",
       secret: generateSecret256(),
       url: "",
       client_id: "",
       entity_prefix: "",
-      allow_insecure_ws: false,
+      allow_insecure_ws: true,
+      allowed_networks: (this._meta.private_lan_networks || []).join(", "),
+      pairing_code: "",
       error: "",
     };
     this._render();
@@ -736,7 +853,8 @@ class PeerLinkPanel extends HTMLElement {
     m.error = "";
     this._render();
     try {
-      const res = await this._hass.callWS({
+      const pairingCode = m.role === "client" ? (m.pairing_code || "").trim() : "";
+      const payload = {
         type: "peer_link/create_peer",
         peer_id: m.peer_id.trim(),
         role: m.role,
@@ -745,9 +863,31 @@ class PeerLinkPanel extends HTMLElement {
         client_id: m.role === "client" ? m.client_id.trim() : "",
         entity_prefix: m.entity_prefix.trim(),
         allow_insecure_ws: Boolean(m.allow_insecure_ws),
-      });
-      this._modal = null;
+        allowed_networks: m.role === "server" ? parseNetworkList(m.allowed_networks) : [],
+        pairing_code: pairingCode,
+      };
+      const res = await this._hass.callWS(payload);
+      const createdPeerId = (res && res.peer_id) || m.peer_id.trim();
+      const createdSecret = m.secret.trim();
+      const createdAllowWs = Boolean(m.allow_insecure_ws);
+      const createdRole = m.role;
       if (res && res.entry_id) this._selectedEntryId = res.entry_id;
+
+      if (createdRole === "server" && createdSecret) {
+        const { localUrl, externalUrl } = this._defaultServerUrls();
+        const preferLocal = createdAllowWs || !externalUrl;
+        this._modal = {
+          type: "pairingReady",
+          peer_id: createdPeerId,
+          secret: createdSecret,
+          allow_insecure_ws: createdAllowWs,
+          localUrl,
+          externalUrl,
+          targetUrl: preferLocal ? localUrl : externalUrl,
+        };
+      } else {
+        this._modal = null;
+      }
       this._showToast(this._t("toastPeerCreated"));
       await this._loadData({ silent: true });
     } catch (err) {
@@ -775,6 +915,7 @@ class PeerLinkPanel extends HTMLElement {
         client_id: d.role === "client" ? d.client_id.trim() : "",
         entity_prefix: d.entity_prefix.trim(),
         allow_insecure_ws: Boolean(d.allow_insecure_ws),
+        allowed_networks: d.role === "server" ? parseNetworkList(d.allowed_networks) : [],
       });
       d.secret = "";
       this._showToast(this._t("toastSaved"));
@@ -1235,6 +1376,14 @@ class PeerLinkPanel extends HTMLElement {
             : ""
         }
         ${
+          !peer.connected && peer.last_error
+            ? `<div class="alert alert-warn">
+                <ha-icon icon="mdi:lan-disconnect"></ha-icon>
+                <span><strong>${escapeHtml(this._t("lastErrorLabel"))}:</strong> ${escapeHtml(peer.last_error)}</span>
+              </div>`
+            : ""
+        }
+        ${
           peer.rejected_loop_entities && peer.rejected_loop_entities.length
             ? `<div class="alert alert-warn">
                 <ha-icon icon="mdi:shield-alert-outline"></ha-icon>
@@ -1607,10 +1756,10 @@ class PeerLinkPanel extends HTMLElement {
       client_id: "",
       entity_prefix: peer.entity_prefix || "",
       allow_insecure_ws: peer.allow_insecure_ws,
+      allowed_networks: (peer.allowed_networks || []).join(", "),
       secret: "",
     };
-    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const serverUrl = `${wsProto}//${window.location.host}${this._meta.ws_endpoint}`;
+    const { localUrl, externalUrl } = this._defaultServerUrls();
     const previewPrefix = d.entity_prefix.trim()
       ? `${d.entity_prefix.trim()} Living Room Temp`
       : "Living Room Temp";
@@ -1619,15 +1768,34 @@ class PeerLinkPanel extends HTMLElement {
       ${
         peer.role === "server"
           ? `<div class="card card-accent">
-              <h3>${escapeHtml(this._t("pairingInfoTitle"))}</h3>
+              <div class="card-header-row">
+                <h3>${escapeHtml(this._t("pairingInfoTitle"))}</h3>
+                ${
+                  peer.allowed_networks && peer.allowed_networks.length
+                    ? `<span class="pill mode-rw">🔒 ${escapeHtml(this._t("lanProtectedBadge"))}</span>`
+                    : ""
+                }
+              </div>
               <div class="pairing-grid">
                 <div class="pairing-item">
-                  <span class="field-label">${escapeHtml(this._t("pairingUrlLabel"))}</span>
+                  <span class="field-label">${escapeHtml(this._t("pairingLocalUrlLabel"))}</span>
                   <div class="copy-row">
-                    <code>${escapeHtml(serverUrl)}</code>
-                    <button class="btn btn-secondary btn-sm" data-copy="${escapeHtml(serverUrl)}">${escapeHtml(this._t("copy"))}</button>
+                    <code>${escapeHtml(localUrl)}</code>
+                    <button class="btn btn-secondary btn-sm" data-copy="${escapeHtml(localUrl)}">${escapeHtml(this._t("copy"))}</button>
                   </div>
+                  <span class="field-hint">${escapeHtml(this._t("pairingLocalHint"))}</span>
                 </div>
+                ${
+                  externalUrl
+                    ? `<div class="pairing-item">
+                        <span class="field-label">${escapeHtml(this._t("pairingUrlLabel"))}</span>
+                        <div class="copy-row">
+                          <code>${escapeHtml(externalUrl)}</code>
+                          <button class="btn btn-secondary btn-sm" data-copy="${escapeHtml(externalUrl)}">${escapeHtml(this._t("copy"))}</button>
+                        </div>
+                      </div>`
+                    : ""
+                }
                 <div class="pairing-item">
                   <span class="field-label">${escapeHtml(this._t("pairingIdLabel"))}</span>
                   <div class="copy-row">
@@ -1670,7 +1838,21 @@ class PeerLinkPanel extends HTMLElement {
                   <span class="field-hint">${escapeHtml(this._t("clientIdHelp"))}</span>
                 </div>
               </div>`
-            : ""
+            : `<div class="form-group">
+                <div class="card-header-row" style="margin-bottom:6px;">
+                  <label class="field-label" style="margin:0;">${escapeHtml(this._t("allowedNetworksLabel"))}</label>
+                  ${
+                    !isYaml
+                      ? `<div class="preset-row">
+                          <button class="btn btn-secondary btn-sm" data-action="conn-preset-lan">${escapeHtml(this._t("presetLanOnly"))}</button>
+                          <button class="btn btn-secondary btn-sm" data-action="conn-preset-any">${escapeHtml(this._t("presetAnyNet"))}</button>
+                        </div>`
+                      : ""
+                  }
+                </div>
+                <input class="input" type="text" data-conn-field="allowed_networks" value="${escapeHtml(d.allowed_networks)}" placeholder="192.168.0.0/24, 192.168.50.0/24" ${isYaml ? "disabled" : ""}>
+                <span class="field-hint">${escapeHtml(this._t("allowedNetworksHelp"))}</span>
+              </div>`
         }
 
         ${
@@ -1682,7 +1864,12 @@ class PeerLinkPanel extends HTMLElement {
                   <button class="btn btn-secondary btn-sm" data-action="gen-conn-secret">${escapeHtml(this._t("generateSecret"))}</button>
                   ${
                     d.secret
-                      ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-secret">${escapeHtml(this._t("copy"))}</button>`
+                      ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-secret">${escapeHtml(this._t("copy"))}</button>
+                         ${
+                           d.role === "server"
+                             ? `<button class="btn btn-secondary btn-sm" data-action="copy-conn-pairing">${escapeHtml(this._t("copyPairingCode"))}</button>`
+                             : ""
+                         }`
                       : ""
                   }
                 </div>
@@ -1745,12 +1932,69 @@ class PeerLinkPanel extends HTMLElement {
     const m = this._modal;
     if (!m) return "";
     if (m.type === "addPeer") return this._renderAddPeerModal(m);
+    if (m.type === "pairingReady") return this._renderPairingReadyModal(m);
     if (m.type === "deletePeer") return this._renderDeletePeerModal(m);
     if (m.type === "export") return this._renderExportModal(m);
     return "";
   }
 
+  _renderPairingReadyModal(m) {
+    const useWs = m.targetUrl.startsWith("ws://");
+    const code = encodePairingCode({
+      url: m.targetUrl,
+      client_id: m.peer_id,
+      secret: m.secret,
+      allow_insecure_ws: useWs,
+    });
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <div class="modal" data-stop-prop>
+          <div class="modal-header">
+            <h2>${escapeHtml(this._t("pairingReadyTitle"))}</h2>
+            <button class="btn btn-icon" data-action="close-modal">×</button>
+          </div>
+          <div class="modal-body">
+            <p class="section-desc">${escapeHtml(this._t("pairingReadyDesc"))}</p>
+
+            <div class="form-group">
+              <div class="card-header-row" style="margin-bottom:6px;">
+                <label class="field-label" style="margin:0;">${escapeHtml(this._t("pairingTargetUrlLabel"))}</label>
+                <div class="preset-row">
+                  <button class="btn btn-secondary btn-sm" data-action="pairing-use-local">${escapeHtml(this._t("pairingUseLocal"))}</button>
+                  ${
+                    m.externalUrl
+                      ? `<button class="btn btn-secondary btn-sm" data-action="pairing-use-external">${escapeHtml(this._t("pairingUseExternal"))}</button>`
+                      : ""
+                  }
+                </div>
+              </div>
+              <input class="input" type="url" data-pairing-url value="${escapeHtml(m.targetUrl)}">
+            </div>
+
+            <div class="form-group">
+              <pre class="yaml-pre" style="word-break:break-all;white-space:pre-wrap;"><code id="pairing-code-box">${escapeHtml(code)}</code></pre>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary" data-action="close-modal">${escapeHtml(this._t("done"))}</button>
+            <button class="btn btn-primary" data-action="copy-modal-pairing">
+              <ha-icon icon="mdi:content-copy"></ha-icon>
+              <span>${escapeHtml(this._t("copyPairingCode"))}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   _renderAddPeerModal(m) {
+    const parsedPairing =
+      m.role === "client" && m.pairing_code.trim()
+        ? decodePairingCodeClient(m.pairing_code)
+        : null;
+    const pairingInvalid =
+      m.role === "client" && m.pairing_code.trim() && !parsedPairing;
+
     return `
       <div class="modal-backdrop" data-action="close-modal">
         <div class="modal" data-stop-prop>
@@ -1774,6 +2018,36 @@ class PeerLinkPanel extends HTMLElement {
               </button>
             </div>
 
+            ${
+              m.role === "server"
+                ? `<div class="role-cards">
+                    <button class="role-card ${m.netMode === "lan" ? "active" : ""}" data-addpeer-netmode="lan">
+                      <ha-icon icon="mdi:home-lock"></ha-icon>
+                      <strong>${escapeHtml(this._t("netModeLan"))}</strong>
+                      <span>${escapeHtml(this._t("netModeLanDesc"))}</span>
+                    </button>
+                    <button class="role-card ${m.netMode === "wss" ? "active" : ""}" data-addpeer-netmode="wss">
+                      <ha-icon icon="mdi:web-check"></ha-icon>
+                      <strong>${escapeHtml(this._t("netModeWss"))}</strong>
+                      <span>${escapeHtml(this._t("netModeWssDesc"))}</span>
+                    </button>
+                  </div>`
+                : `<div class="form-group">
+                    <label class="field-label">${escapeHtml(this._t("pairingCodeLabel"))}</label>
+                    <input class="input" type="text" data-addpeer-pairing value="${escapeHtml(m.pairing_code)}" placeholder="${escapeHtml(this._t("pairingCodePlaceholder"))}">
+                    ${
+                      parsedPairing
+                        ? `<div class="alert alert-info" style="margin:8px 0 0;padding:8px 12px;">
+                            <ha-icon icon="mdi:check-circle-outline"></ha-icon>
+                            <span>${escapeHtml(this._t("pairingCodeValid"))}: <code>${escapeHtml(parsedPairing.url)}</code> · ID: <code>${escapeHtml(parsedPairing.client_id)}</code></span>
+                          </div>`
+                        : pairingInvalid
+                          ? `<span class="field-hint" style="color:var(--error-color,#db4437);">${escapeHtml(this._t("pairingCodeInvalid"))}</span>`
+                          : ""
+                    }
+                  </div>`
+            }
+
             <div class="two-col">
               <div class="form-group">
                 <label class="field-label">${escapeHtml(this._t("peerIdLabel"))} *</label>
@@ -1786,22 +2060,26 @@ class PeerLinkPanel extends HTMLElement {
               </div>
             </div>
 
-            <div class="form-group">
-              <label class="field-label">${escapeHtml(this._t("secretLabel"))} *</label>
-              <div class="inline-add">
-                <input class="input" type="text" data-addpeer-field="secret" value="${escapeHtml(m.secret)}">
-                <button class="btn btn-secondary btn-sm" data-action="gen-addpeer-secret">${escapeHtml(this._t("generateSecret"))}</button>
-                <button class="btn btn-secondary btn-sm" data-action="copy-addpeer-secret">${escapeHtml(this._t("copy"))}</button>
-              </div>
-              <span class="field-hint">${escapeHtml(this._t("secretHelp"))}</span>
-            </div>
+            ${
+              !parsedPairing
+                ? `<div class="form-group">
+                    <label class="field-label">${escapeHtml(this._t("secretLabel"))} *</label>
+                    <div class="inline-add">
+                      <input class="input" type="text" data-addpeer-field="secret" value="${escapeHtml(m.secret)}">
+                      <button class="btn btn-secondary btn-sm" data-action="gen-addpeer-secret">${escapeHtml(this._t("generateSecret"))}</button>
+                      <button class="btn btn-secondary btn-sm" data-action="copy-addpeer-secret">${escapeHtml(this._t("copy"))}</button>
+                    </div>
+                    <span class="field-hint">${escapeHtml(this._t("secretHelp"))}</span>
+                  </div>`
+                : ""
+            }
 
             ${
-              m.role === "client"
+              m.role === "client" && !parsedPairing
                 ? `<div class="two-col">
                     <div class="form-group">
                       <label class="field-label">${escapeHtml(this._t("urlLabel"))} *</label>
-                      <input class="input" type="url" data-addpeer-field="url" value="${escapeHtml(m.url)}" placeholder="${escapeHtml(this._t("urlPlaceholder"))}">
+                      <input class="input" type="url" data-addpeer-field="url" value="${escapeHtml(m.url)}" placeholder="ws://192.168.50.151:8123/api/peer_link/ws">
                     </div>
                     <div class="form-group">
                       <label class="field-label">${escapeHtml(this._t("clientIdLabel"))}</label>
@@ -1812,10 +2090,24 @@ class PeerLinkPanel extends HTMLElement {
                 : ""
             }
 
-            <label class="checkbox-line">
-              <input type="checkbox" data-addpeer-check="allow_insecure_ws" ${m.allow_insecure_ws ? "checked" : ""}>
-              <span>${escapeHtml(this._t("allowInsecureLabel"))}</span>
-            </label>
+            ${
+              m.role === "server"
+                ? `<div class="form-group">
+                    <label class="field-label">${escapeHtml(this._t("allowedNetworksLabel"))}</label>
+                    <input class="input" type="text" data-addpeer-field="allowed_networks" value="${escapeHtml(m.allowed_networks)}" placeholder="192.168.0.0/24">
+                    <span class="field-hint">${escapeHtml(this._t("allowedNetworksHelp"))}</span>
+                  </div>`
+                : ""
+            }
+
+            ${
+              !parsedPairing
+                ? `<label class="checkbox-line">
+                    <input type="checkbox" data-addpeer-check="allow_insecure_ws" ${m.allow_insecure_ws ? "checked" : ""}>
+                    <span>${escapeHtml(this._t("allowInsecureLabel"))}</span>
+                  </label>`
+                : ""
+            }
           </div>
           <div class="modal-footer">
             <button class="btn btn-secondary" data-action="close-modal">${escapeHtml(this._t("cancel"))}</button>
@@ -2148,6 +2440,41 @@ class PeerLinkPanel extends HTMLElement {
           this._render();
         } else if (action === "copy-conn-secret" && this._connDraft) {
           this._copyText(this._connDraft.secret || "");
+        } else if (action === "copy-conn-pairing" && this._connDraft) {
+          const peer = this._selectedPeer();
+          if (peer && this._connDraft.secret) {
+            const { localUrl, externalUrl } = this._defaultServerUrls();
+            const targetUrl =
+              this._connDraft.allow_insecure_ws || !externalUrl ? localUrl : externalUrl;
+            const code = encodePairingCode({
+              url: targetUrl,
+              client_id: peer.peer_id,
+              secret: this._connDraft.secret.trim(),
+              allow_insecure_ws: targetUrl.startsWith("ws://"),
+            });
+            this._copyText(code);
+          }
+        } else if (action === "conn-preset-lan" && this._connDraft) {
+          this._connDraft.allowed_networks = (this._meta.private_lan_networks || []).join(", ");
+          this._connDraft.allow_insecure_ws = true;
+          this._render();
+        } else if (action === "conn-preset-any" && this._connDraft) {
+          this._connDraft.allowed_networks = "";
+          this._render();
+        } else if (action === "pairing-use-local" && this._modal && this._modal.type === "pairingReady") {
+          this._modal.targetUrl = this._modal.localUrl;
+          this._render();
+        } else if (action === "pairing-use-external" && this._modal && this._modal.type === "pairingReady") {
+          this._modal.targetUrl = this._modal.externalUrl;
+          this._render();
+        } else if (action === "copy-modal-pairing" && this._modal && this._modal.type === "pairingReady") {
+          const code = encodePairingCode({
+            url: this._modal.targetUrl,
+            client_id: this._modal.peer_id,
+            secret: this._modal.secret,
+            allow_insecure_ws: this._modal.targetUrl.startsWith("ws://"),
+          });
+          this._copyText(code);
         } else if (action === "save-connection") {
           this._submitUpdateConnection();
         } else if (action === "open-delete-peer") {
@@ -2342,12 +2669,60 @@ class PeerLinkPanel extends HTMLElement {
         this._modal.role = el.dataset.addpeerRole;
         if (this._modal.role === "client") {
           this._modal.secret = "";
-        } else if (!this._modal.secret) {
-          this._modal.secret = generateSecret256();
+          this._modal.allow_insecure_ws = false;
+        } else {
+          if (!this._modal.secret) this._modal.secret = generateSecret256();
+          this._modal.netMode = this._modal.netMode || "lan";
+          this._modal.allow_insecure_ws = this._modal.netMode === "lan";
         }
         this._render();
       });
     });
+
+    root.querySelectorAll("[data-addpeer-netmode]").forEach((el) => {
+      el.addEventListener("click", () => {
+        if (!this._modal) return;
+        this._modal.netMode = el.dataset.addpeerNetmode;
+        if (this._modal.netMode === "lan") {
+          this._modal.allow_insecure_ws = true;
+          this._modal.allowed_networks = (this._meta.private_lan_networks || []).join(", ");
+        } else {
+          this._modal.allow_insecure_ws = false;
+          this._modal.allowed_networks = "";
+        }
+        this._render();
+      });
+    });
+
+    const addPeerPairing = root.querySelector("[data-addpeer-pairing]");
+    if (addPeerPairing && this._modal && this._modal.type === "addPeer") {
+      addPeerPairing.addEventListener("input", () => {
+        this._modal.pairing_code = addPeerPairing.value;
+        const pos = addPeerPairing.selectionStart;
+        this._render();
+        const next = this.shadowRoot.querySelector("[data-addpeer-pairing]");
+        if (next) {
+          next.focus();
+          if (pos !== null) next.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    const pairingUrlInput = root.querySelector("[data-pairing-url]");
+    if (pairingUrlInput && this._modal && this._modal.type === "pairingReady") {
+      pairingUrlInput.addEventListener("input", () => {
+        this._modal.targetUrl = pairingUrlInput.value.trim();
+        const box = root.getElementById("pairing-code-box");
+        if (box && this._modal.targetUrl) {
+          box.textContent = encodePairingCode({
+            url: this._modal.targetUrl,
+            client_id: this._modal.peer_id,
+            secret: this._modal.secret,
+            allow_insecure_ws: this._modal.targetUrl.startsWith("ws://"),
+          });
+        }
+      });
+    }
 
     root.querySelectorAll("[data-addpeer-field]").forEach((el) => {
       el.addEventListener("input", () => {

@@ -6,11 +6,13 @@
         "description": "Configure a secure bidirectional link with another Home Assistant instance. After setup, open the Peer Link panel in the sidebar for visual management of shared entities. {error_detail}",
         "data": {
           "peer_id": "Peer ID (local name for the remote HA)",
+          "pairing_code": "Client pairing code from Server (optional — auto-fills role, URL, secret, and LAN setting)",
           "role": "Connection role",
-          "secret": "Shared 256-bit secret (min 32 characters)",
-          "url": "Remote WebSocket URL (client role only, e.g. wss://peer.example.com/api/peer_link/ws)",
+          "secret": "Shared 256-bit secret (auto-generated; min 32 characters)",
+          "url": "Remote WebSocket URL (client role only, e.g. ws://192.168.50.151:8123/api/peer_link/ws or wss://...)",
           "client_id": "Client Peer ID sent in X-Peer-Id (optional, defaults to Peer ID)",
-          "allow_insecure_ws": "Allow plain ws:// (only for encrypted WireGuard/Tailscale VPN or local LAN)",
+          "allow_insecure_ws": "Allow plain ws:// (for local LAN / routed subnets / WireGuard or Tailscale VPN)",
+          "allowed_networks": "Allowed client IP / subnet CIDRs (server only, optional, e.g. 192.168.0.0/24)",
           "entity_prefix": "Imported entity name prefix (defaults to Peer ID)"
         }
       }
@@ -42,7 +44,8 @@
           "secret": "New shared 256-bit secret (leave blank to keep current secret)",
           "url": "Remote WebSocket URL (client role only)",
           "client_id": "Client Peer ID sent in X-Peer-Id (optional)",
-          "allow_insecure_ws": "Allow plain ws:// (VPN/LAN only)",
+          "allow_insecure_ws": "Allow plain ws:// (LAN / routed subnets / VPN)",
+          "allowed_networks": "Allowed client IP / subnet CIDRs (server only, optional, e.g. 192.168.0.0/24)",
           "entity_prefix": "Imported entity name prefix (blank = no prefix)"
         }
       },

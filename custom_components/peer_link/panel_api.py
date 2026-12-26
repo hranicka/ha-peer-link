@@ -19,6 +19,7 @@ from .const import (
     CONF_ALLOW_INSECURE_WS,
     CONF_ALLOW_SKIP_CONDITION,
     CONF_ALLOWED_MODES,
+    CONF_ALLOWED_NETWORKS,
     CONF_ALLOWED_SERVICES,
     CONF_ATTRIBUTES,
     CONF_BOUNDS,
@@ -31,6 +32,7 @@ from .const import (
     CONF_INCLUDE,
     CONF_MANAGED_BY,
     CONF_MODE,
+    CONF_PAIRING_CODE,
     CONF_PEER_ID,
     CONF_ROLE,
     CONF_SECRET,
@@ -44,6 +46,7 @@ from .const import (
     MODE_EXECUTE,
     MODE_READ_ONLY,
     MODE_READ_WRITE,
+    PRIVATE_LAN_NETWORKS,
     ROLE_SERVER,
     RW_PLATFORMS,
     SERVICE_RELOAD,
@@ -51,7 +54,13 @@ from .const import (
     WS_ENDPOINT,
 )
 from .coordinator import PeerLinkCoordinator
-from .policy import ExportRule, PeerConfig, PolicyConfigError, resolve_target_platform
+from .policy import (
+    ExportRule,
+    PeerConfig,
+    PolicyConfigError,
+    decode_pairing_code,
+    resolve_target_platform,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,6 +150,9 @@ def build_yaml_snippet(cfg: PeerConfig) -> str:
         lines.append(f"      client_id: {_yaml_scalar(cfg.client_id)}")
     if cfg.allow_insecure_ws:
         lines.append("      allow_insecure_ws: true")
+    if cfg.allowed_networks:
+        nets = ", ".join(_yaml_scalar(n) for n in cfg.allowed_networks)
+        lines.append(f"      allowed_networks: [{nets}]")
     lines.append(f"      entity_prefix: {_yaml_scalar(cfg.entity_prefix)}")
 
     if cfg.export_policy.rules:
@@ -260,11 +272,13 @@ def _serialize_peer(
         "url": cfg.url or "",
         "client_id": cfg.client_id,
         "allow_insecure_ws": cfg.allow_insecure_ws,
+        "allowed_networks": list(cfg.allowed_networks),
         "entity_prefix": cfg.entity_prefix,
         "managed_by": managed_by,
         "has_secret": True,
         "connected": coordinator.connected if coordinator is not None else False,
         "remote_peer_id": coordinator.remote_peer_id if coordinator is not None else None,
+        "last_error": coordinator.last_error if coordinator is not None else None,
         "rejected_loop_entities": (
             coordinator.rejected_loop_entities if coordinator is not None else []
         ),
@@ -311,6 +325,51 @@ def _is_sensitive_attr(attr_name: str) -> bool:
     return any(part in lowered for part in _SENSITIVE_ATTR_SUBSTRINGS)
 
 
+def _http_to_ws_url(base_url: str | None) -> str | None:
+    if not base_url:
+        return None
+    cleaned = base_url.strip().rstrip("/")
+    if cleaned.startswith("https://"):
+        return "wss://" + cleaned[len("https://") :] + WS_ENDPOINT
+    if cleaned.startswith("http://"):
+        return "ws://" + cleaned[len("http://") :] + WS_ENDPOINT
+    return None
+
+
+def _discover_server_ws_urls(hass: HomeAssistant) -> tuple[str | None, str | None]:
+    """Best-effort detection of this HA instance's local LAN and external WS URLs."""
+    local_ws: str | None = None
+    external_ws: str | None = None
+    try:
+        from homeassistant.helpers import network as ha_network
+
+        get_url = getattr(ha_network, "get_url", None)
+        if callable(get_url):
+            try:
+                local_ws = _http_to_ws_url(
+                    get_url(hass, allow_external=False, allow_internal=True)
+                )
+            except Exception:
+                local_ws = None
+            try:
+                external_ws = _http_to_ws_url(
+                    get_url(hass, allow_external=True, allow_internal=False)
+                )
+            except Exception:
+                external_ws = None
+    except Exception:
+        pass
+
+    # Fallback to hass.config.internal_url / external_url if set
+    cfg = getattr(hass, "config", None)
+    if local_ws is None and cfg is not None:
+        local_ws = _http_to_ws_url(getattr(cfg, "internal_url", None))
+    if external_ws is None and cfg is not None:
+        external_ws = _http_to_ws_url(getattr(cfg, "external_url", None))
+
+    return local_ws, external_ws
+
+
 @websocket_api.websocket_command({vol.Required("type"): "peer_link/list"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -331,11 +390,16 @@ async def ws_list_peers(
         except PolicyConfigError as err:
             _LOGGER.warning("Skipping invalid Peer Link entry %s: %s", entry.entry_id, err)
 
+    local_ws_url, external_ws_url = _discover_server_ws_urls(hass)
+
     connection.send_result(
         msg["id"],
         {
             "peers": peers,
             "ws_endpoint": WS_ENDPOINT,
+            "local_ws_url": local_ws_url,
+            "external_ws_url": external_ws_url,
+            "private_lan_networks": list(PRIVATE_LAN_NETWORKS),
             "rw_domains": sorted(RW_PLATFORMS),
             "execute_domains": sorted(EXECUTE_DOMAINS),
             "default_rw_services": DEFAULT_RW_SERVICES,
@@ -428,12 +492,14 @@ async def ws_local_entities(
     {
         vol.Required("type"): "peer_link/create_peer",
         vol.Required(CONF_PEER_ID): str,
-        vol.Required(CONF_ROLE): str,
-        vol.Required(CONF_SECRET): str,
+        vol.Optional(CONF_ROLE, default=ROLE_SERVER): str,
+        vol.Optional(CONF_SECRET, default=""): str,
         vol.Optional(CONF_URL, default=""): str,
         vol.Optional(CONF_CLIENT_ID, default=""): str,
         vol.Optional(CONF_ALLOW_INSECURE_WS, default=False): bool,
+        vol.Optional(CONF_ALLOWED_NETWORKS, default=[]): [str],
         vol.Optional(CONF_ENTITY_PREFIX, default=""): str,
+        vol.Optional(CONF_PAIRING_CODE, default=""): str,
     }
 )
 @websocket_api.require_admin
@@ -446,21 +512,36 @@ async def ws_create_peer(
     """Create a new UI-managed Peer Link connection via ConfigFlow."""
     peer_id = msg[CONF_PEER_ID].strip()
     raw_prefix = msg.get(CONF_ENTITY_PREFIX, "").strip()
-    candidate: dict[str, Any] = {
-        CONF_ROLE: msg[CONF_ROLE],
-        CONF_SECRET: msg[CONF_SECRET],
-        CONF_ALLOW_INSECURE_WS: bool(msg.get(CONF_ALLOW_INSECURE_WS, False)),
-        CONF_ENTITY_PREFIX: raw_prefix or peer_id,
-        CONF_MANAGED_BY: MANAGED_BY_UI,
-    }
-    url_val = msg.get(CONF_URL, "").strip()
-    if url_val:
-        candidate[CONF_URL] = url_val
-    client_id_val = msg.get(CONF_CLIENT_ID, "").strip()
-    if client_id_val:
-        candidate[CONF_CLIENT_ID] = client_id_val
+    pairing_code = msg.get(CONF_PAIRING_CODE, "").strip()
 
     try:
+        if pairing_code:
+            paired = decode_pairing_code(pairing_code)
+            candidate: dict[str, Any] = {
+                **paired,
+                CONF_ENTITY_PREFIX: raw_prefix or peer_id,
+                CONF_MANAGED_BY: MANAGED_BY_UI,
+            }
+        else:
+            candidate = {
+                CONF_ROLE: msg[CONF_ROLE],
+                CONF_SECRET: msg[CONF_SECRET],
+                CONF_ALLOW_INSECURE_WS: bool(msg.get(CONF_ALLOW_INSECURE_WS, False)),
+                CONF_ENTITY_PREFIX: raw_prefix or peer_id,
+                CONF_MANAGED_BY: MANAGED_BY_UI,
+            }
+            url_val = msg.get(CONF_URL, "").strip()
+            if url_val:
+                candidate[CONF_URL] = url_val
+            client_id_val = msg.get(CONF_CLIENT_ID, "").strip()
+            if client_id_val:
+                candidate[CONF_CLIENT_ID] = client_id_val
+            allowed_nets = [
+                n.strip() for n in msg.get(CONF_ALLOWED_NETWORKS, []) if n and n.strip()
+            ]
+            if allowed_nets:
+                candidate[CONF_ALLOWED_NETWORKS] = allowed_nets
+
         peer_cfg = PeerConfig.from_mapping(peer_id, candidate)
     except PolicyConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
@@ -484,6 +565,7 @@ async def ws_create_peer(
         CONF_URL: peer_cfg.url or "",
         CONF_CLIENT_ID: peer_cfg.client_id,
         CONF_ALLOW_INSECURE_WS: peer_cfg.allow_insecure_ws,
+        CONF_ALLOWED_NETWORKS: list(peer_cfg.allowed_networks),
         CONF_ENTITY_PREFIX: peer_cfg.entity_prefix,
     }
     result = await hass.config_entries.flow.async_init(
@@ -517,6 +599,7 @@ async def ws_create_peer(
         vol.Optional(CONF_URL, default=""): str,
         vol.Optional(CONF_CLIENT_ID, default=""): str,
         vol.Optional(CONF_ALLOW_INSECURE_WS, default=False): bool,
+        vol.Optional(CONF_ALLOWED_NETWORKS, default=[]): [str],
         vol.Optional(CONF_ENTITY_PREFIX, default=""): str,
     }
 )
@@ -541,6 +624,14 @@ async def ws_update_connection(
         updated[CONF_SECRET] = new_secret
     updated[CONF_ALLOW_INSECURE_WS] = bool(msg.get(CONF_ALLOW_INSECURE_WS, False))
     updated[CONF_ENTITY_PREFIX] = msg.get(CONF_ENTITY_PREFIX, "").strip()
+
+    allowed_nets = [
+        n.strip() for n in msg.get(CONF_ALLOWED_NETWORKS, []) if n and n.strip()
+    ]
+    if allowed_nets:
+        updated[CONF_ALLOWED_NETWORKS] = allowed_nets
+    else:
+        updated.pop(CONF_ALLOWED_NETWORKS, None)
 
     url_val = msg.get(CONF_URL, "").strip()
     if url_val:
