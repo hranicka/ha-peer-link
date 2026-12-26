@@ -221,6 +221,8 @@ async def test_execute_buttons_and_rw_platforms() -> None:
     clim = climate_mod.PeerLinkClimate(coord, clim_desc)
     assert clim.min_temp == 16.0
     assert clim.max_temp == 24.0
+    assert clim.native_current_temperature == 21.0
+    assert clim.native_target_temperature == 22.0
     assert clim.hvac_mode == HVACMode.HEAT
     assert clim.supported_features == ClimateEntityFeature.TARGET_TEMPERATURE
     await clim.async_set_temperature(temperature=21.5)

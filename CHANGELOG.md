@@ -2,6 +2,13 @@
 
 All notable changes to **Peer Link** (`custom_components/peer_link`) are documented here.
 
+## 0.1.2 - 2026-12-26
+
+### Fixed
+
+- Fixed `ConfigEntry` unload/reload calling `hass.config_entries.async_unload_platforms` (preventing `failed_unload` when saving Options Flow changes).
+- Updated `PeerLinkClimate` to use `native_current_temperature` and `native_target_temperature` (eliminating HA 2026.12 deprecation warnings).
+
 ## 0.1.1 - 2026-12-26
 
 ### Changed

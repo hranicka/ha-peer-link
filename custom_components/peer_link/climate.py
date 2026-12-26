@@ -82,12 +82,12 @@ class PeerLinkClimate(PeerLinkEntity, ClimateEntity):
             return None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         val = self._remote_state.attributes.get("current_temperature")
         return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         val = self._remote_state.attributes.get(ATTR_TEMPERATURE)
         return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
 
