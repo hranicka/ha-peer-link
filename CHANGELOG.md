@@ -2,6 +2,14 @@
 
 All notable changes to **Peer Link** are documented here.
 
+## 0.4.0 - 2026-12-26
+
+### Added
+
+- **Local network & cross-subnet support (`allowed_networks`):** Optional per-peer CIDR/IP allowlist on server peers (e.g. `192.168.0.0/24` or the one-click **Private LAN / subnets only** preset) so two Home Assistants on different local subnets (`192.168.50.x` <-> `192.168.0.x`) can connect directly without internet exposure, blocking public internet IPs even if Home Assistant itself is publicly reachable.
+- **One-click Client Pairing Codes (`PL1:...`):** Server peer creation (and secret rotation) now generates a copy-paste pairing code bundling URL, `client_id`, 256-bit secret, and LAN/WSS mode — paste it once on the Client HA (in either the Peer Link panel or Config Flow) with no external key generators needed.
+- **Auto-detected LAN & External URLs + Live Connection Diagnostics:** Server pairing panel now shows both the detected local LAN WebSocket URL (`ws://<local-ip>:8123/api/peer_link/ws`) and external `wss://` URL, and offline peers surface their last handshake/connection error directly in the UI.
+
 ## 0.3.0 - 2026-12-26
 
 ### Added

@@ -522,7 +522,97 @@ def test_manifest_panel_version_and_translations_parity():
         assert cs_map[key] == placeholders, f"Placeholder mismatch for {key}"
 
     # Verify YAML snippet never leaks raw secret
-    cfg = PeerConfig.from_mapping("chalupa", {"role": "server", "secret": SECRET_A})
+    cfg = PeerConfig.from_mapping(
+        "chalupa",
+        {
+            "role": "server",
+            "secret": SECRET_A,
+            "allow_insecure_ws": True,
+            "allowed_networks": ["192.168.0.0/24"],
+        },
+    )
     snippet = build_yaml_snippet(cfg)
     assert "!secret peer_chalupa_token" in snippet
+    assert "allowed_networks: [192.168.0.0/24]" in snippet
     assert SECRET_A not in snippet
+
+
+@pytest.mark.asyncio
+async def test_pairing_code_and_allowed_networks_across_subnets():
+    from custom_components.peer_link.config_flow import PeerLinkConfigFlow
+    from custom_components.peer_link.policy import (
+        PolicyConfigError,
+        decode_pairing_code,
+        encode_pairing_code,
+    )
+    from custom_components.peer_link.ws_view import _is_ip_allowed
+
+    # Roundtrip pairing code for local cross-subnet connection (192.168.0.x -> 192.168.50.151)
+    code = encode_pairing_code(
+        url="ws://192.168.50.151:8123/api/peer_link/ws",
+        client_id="subnet_b",
+        secret=SECRET_A,
+        allow_insecure_ws=True,
+    )
+    assert code.startswith("PL1:")
+    decoded = decode_pairing_code(code)
+    assert decoded["role"] == "client"
+    assert decoded["url"] == "ws://192.168.50.151:8123/api/peer_link/ws"
+    assert decoded["client_id"] == "subnet_b"
+    assert decoded["secret"] == SECRET_A
+    assert decoded["allow_insecure_ws"] is True
+
+    with pytest.raises(PolicyConfigError):
+        decode_pairing_code("INVALID:abc")
+
+    # Subnet allowlist checks
+    nets = ("192.168.0.0/24", "192.168.50.0/24")
+    assert _is_ip_allowed("192.168.0.42", nets) is True
+    assert _is_ip_allowed("192.168.50.151", nets) is True
+    assert _is_ip_allowed("203.0.113.10", nets) is False
+    assert _is_ip_allowed("10.0.0.5", nets) is False
+
+    # Create client peer via WS API using only peer_id + pairing_code
+    hass = _make_hass()
+    hass.config = SimpleNamespace(
+        internal_url="http://192.168.50.151:8123",
+        external_url="https://ha.hranas.cz",
+    )
+    conn = ActiveConnection(is_admin=True)
+    await ws_create_peer(
+        hass,
+        conn,
+        {
+            "id": 20,
+            "type": "peer_link/create_peer",
+            "peer_id": "main_home",
+            "role": "server",
+            "secret": "",
+            "url": "",
+            "client_id": "",
+            "allow_insecure_ws": False,
+            "allowed_networks": [],
+            "entity_prefix": "home",
+            "pairing_code": code,
+        },
+    )
+    assert conn.results[-1] == (20, {"entry_id": "entry_main_home", "peer_id": "main_home"})
+    created = hass.config_entries.async_get_entry("entry_main_home")
+    assert created is not None
+    assert created.data["role"] == "client"
+    assert created.data["url"] == "ws://192.168.50.151:8123/api/peer_link/ws"
+    assert created.data["client_id"] == "subnet_b"
+    assert created.data["allow_insecure_ws"] is True
+
+    # ConfigFlow also accepts pairing_code directly
+    flow = PeerLinkConfigFlow()
+    flow_res = await flow.async_step_user({"peer_id": "from_flow", "pairing_code": code})
+    assert flow_res["type"] == "create_entry"
+    assert flow_res["data"]["role"] == "client"
+    assert flow_res["data"]["url"] == "ws://192.168.50.151:8123/api/peer_link/ws"
+
+    # ws_list_peers exposes discovered local_ws_url and external_ws_url
+    await ws_list_peers(hass, conn, {"id": 21, "type": "peer_link/list"})
+    list_res = conn.results[-1][1]
+    assert list_res["local_ws_url"] == "ws://192.168.50.151:8123/api/peer_link/ws"
+    assert list_res["external_ws_url"] == "wss://ha.hranas.cz/api/peer_link/ws"

@@ -37,14 +37,29 @@ After installing and restarting Home Assistant:
 
 ## Quick Start
 
-Generate a 256-bit shared secret (or copy the auto-generated secret in the UI on the server instance):
+Peer Link **auto-generates a 256-bit shared secret** directly inside Home Assistant (no external scripts needed) and supports one-click **Pairing Codes (`PL1:...`)** so you never have to type long keys or URLs by hand.
 
-```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-```
+### Option A: Local Network / Routed Subnets (No Internet Exposure — Recommended for LAN/VLAN)
 
-1. **Server instance (Instance A):** Add **Peer Link**, choose `role: server`, pick a `peer_id` (e.g., `cabin`), and copy the shared secret.
-2. **Client instance (Instance B):** Add **Peer Link**, choose `role: client`, set `peer_id` (e.g., `home`), set `client_id: cabin` (the ID Instance A expects in `X-Peer-Id`), enter `url: wss://instance-a.example.com/api/peer_link/ws`, and paste the same shared secret.
+Works directly across local subnets (for example Instance A on `192.168.50.151` and Instance B on `192.168.0.50`) — Peer Link uses standard unicast TCP/WebSocket (no mDNS/broadcast needed) and only requires **one-way TCP reachability** from the Client subnet to the Server HA port (`8123`, or your local proxy port):
+
+1. **Server instance (Instance A, e.g. `192.168.50.151`):**
+   - Open **Peer Link** -> **+ Add peer** (or **Settings -> Devices & Services -> + Add Integration -> Peer Link**).
+   - Choose **Server** + **Local network / subnets (LAN only)** — this automatically enables `ws://`, restricts incoming connections via `allowed_networks` to private LAN/subnet CIDRs (blocking public internet access even if HA is also exposed externally), and auto-generates the 256-bit key.
+   - Optionally narrow `allowed_networks` to the exact remote subnet (e.g. `192.168.0.0/24`).
+   - Click **Create peer** and click **Copy pairing code** from the confirmation dialog.
+2. **Client instance (Instance B, e.g. `192.168.0.50`):**
+   - Add **Peer Link** (in the **Peer Link** panel or **Settings -> + Add Integration -> Peer Link**).
+   - Enter a local `peer_id` (e.g. `home`) and paste the **Pairing Code (`PL1:...`)** — Role, Server LAN URL (`ws://192.168.50.151:8123/api/peer_link/ws`), Client Peer ID, 256-bit secret, and `allow_insecure_ws` are filled in automatically.
+
+> **Firewall note for routed subnets (`192.168.50.x` <-> `192.168.0.x`):** Allow TCP from Instance B (`192.168.0.xxx`) to Instance A (`192.168.50.151:8123`) on your router/firewall. No port needs to be opened back to Instance B — once connected, traffic flows symmetrically in both directions over that single socket. If you run a local LAN reverse proxy with TLS or a WireGuard/Tailscale tunnel, you can also use `wss://` (or `ws://` over WireGuard).
+
+### Option B: Over the Internet (HTTPS / WSS)
+
+1. **Server instance (Instance A):** Add **Peer Link**, choose **Server** + **Internet / HTTPS (WSS)**, copy the generated **Pairing Code** (select **External WSS**, e.g. `wss://instance-a.example.com/api/peer_link/ws`).
+2. **Client instance (Instance B):** Add **Peer Link**, enter a local `peer_id`, and paste the **Pairing Code**.
+
+*(For YAML-only setups, you can generate a 256-bit secret anytime with `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.)*
 
 ---
 
@@ -99,6 +114,8 @@ peer_link:
       role: server
       secret: !secret peer_cabin_token
       allow_insecure_ws: false
+      # Optional: restrict incoming connections to local subnets only (blocks internet even if HA is public)
+      # allowed_networks: ["192.168.0.0/24", "192.168.50.0/24"]
       entity_prefix: cabin
 
       # Owner-side policy: exact entities, attributes, services, and bounds exposed to "cabin"

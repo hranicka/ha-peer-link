@@ -172,3 +172,40 @@ async def test_options_flow_does_not_echo_secret_and_preserves_when_blank() -> N
     assert res["type"] == "create_entry"
     assert res["data"]["secret"] == SECRET
     assert res["data"]["entity_prefix"] == "new_prefix"
+
+
+@pytest.mark.asyncio
+async def test_ws_view_enforces_allowed_networks_cidr() -> None:
+    """Server peers with allowed_networks reject public/disallowed IPs with 403."""
+    from types import SimpleNamespace
+
+    from custom_components.peer_link.const import HEADER_PEER_ID, HEADER_PEER_TOKEN
+    from custom_components.peer_link.coordinator import PeerLinkCoordinator
+    from custom_components.peer_link.policy import PeerConfig
+    from custom_components.peer_link.ws_view import PeerLinkWebSocketView
+
+    secret = "N" * 44
+    cfg = PeerConfig.from_mapping(
+        "lan_peer",
+        {
+            "role": "server",
+            "secret": secret,
+            "allow_insecure_ws": True,
+            "allowed_networks": ["192.168.0.0/24"],
+        },
+    )
+    coord = PeerLinkCoordinator(None, cfg)
+    view = PeerLinkWebSocketView({"lan_peer": coord})
+
+    # Internet IP arriving via reverse proxy must be rejected even with valid secret
+    req = SimpleNamespace(
+        headers={HEADER_PEER_ID: "lan_peer", HEADER_PEER_TOKEN: secret},
+        remote="203.0.113.55",
+        secure=True,
+        scheme="https",
+        transport=None,
+    )
+    resp = await view.get(req)
+    assert resp.status == 403
+    assert "Network not allowed" in resp.text
+    assert coord.last_error is not None and "203.0.113.55" in coord.last_error
