@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish HACS Zip Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies and run tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-asyncio aiohttp voluptuous pyyaml
+          pytest -v
+
+      - name: Verify tag matches manifest.json version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          TAG_VERSION="${TAG#v}"
+          MANIFEST_VERSION=$(python -c "import json; print(json.load(open('custom_components/peer_link/manifest.json'))['version'])")
+          if [ "$TAG_VERSION" != "$MANIFEST_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match manifest.json version ($MANIFEST_VERSION)" >&2
+            exit 1
+          fi
+
+      - name: Build peer_link.zip and SHA256 checksum
+        run: |
+          mkdir -p dist
+          python - <<'EOF'
+          from pathlib import Path
+          import zipfile
+
+          src = Path("custom_components/peer_link")
+          out = Path("dist/peer_link.zip")
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for path in sorted(src.rglob("*")):
+                  if path.is_dir() or "__pycache__" in path.parts or path.suffix == ".pyc":
+                      continue
+                  zf.write(path, path.relative_to(src))
+          print("Built", out)
+          EOF
+          (cd dist && sha256sum peer_link.zip > peer_link.zip.sha256)
+          unzip -l dist/peer_link.zip
+          cat dist/peer_link.zip.sha256
+
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        run: |
+          python - <<'EOF'
+          from pathlib import Path
+          import os
+          import re
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          ver = tag.lstrip("v")
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = rf"(^## {re.escape(ver)}\b.*?)(?=^## |\Z)"
+          match = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
+          notes = match.group(1).strip() if match else f"Release {tag}"
+          Path("dist/release_notes.md").write_text(notes + "\n", encoding="utf-8")
+          EOF
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/peer_link.zip dist/peer_link.zip.sha256 --clobber
+          else
+            gh release create "$TAG" \
+              dist/peer_link.zip \
+              dist/peer_link.zip.sha256 \
+              --title "$TAG" \
+              --notes-file dist/release_notes.md
+          fi

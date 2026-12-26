@@ -16,6 +16,5 @@
     "custom_components.peer_link"
   ],
   "requirements": [],
-  "version": "0.1.0",
-  "license": "MIT"
+  "version": "0.1.0"
 }

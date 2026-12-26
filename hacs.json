@@ -1,6 +1,7 @@
 {
   "name": "Peer Link",
   "render_readme": true,
-  "homeassistant": "2025.12.0",
-  "content_in_root": false
+  "zip_release": true,
+  "filename": "peer_link.zip",
+  "homeassistant": "2025.12.0"
 }

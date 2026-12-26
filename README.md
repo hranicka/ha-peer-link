@@ -30,11 +30,18 @@ A lightweight, secure custom Home Assistant integration for **bidirectional shar
 
 ## Installation
 
-### Manual / IaC
-Copy `custom_components/peer_link` into your Home Assistant `/config/custom_components/peer_link` directory on **both** instances and restart Home Assistant.
+### HACS (Recommended)
+1. Open **HACS -> Integrations -> Custom repositories**.
+2. Add `https://github.com/hranicka/ha-bridge` with category **Integration**.
+3. Install **Peer Link** and restart Home Assistant.
 
-### HACS
-Add this repository as a Custom Repository (category: **Integration**) in HACS, install **Peer Link**, and restart Home Assistant.
+### Direct Release Zip (Without HACS)
+Download `peer_link.zip` from the [GitHub Releases](https://github.com/hranicka/ha-bridge/releases) page, verify its SHA256 against `peer_link.zip.sha256`, extract it into `/config/custom_components/peer_link` on **both** instances, and restart Home Assistant:
+
+```bash
+mkdir -p /config/custom_components/peer_link
+unzip -o peer_link.zip -d /config/custom_components/peer_link
+```
 
 ## Quick Start
 
