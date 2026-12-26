@@ -1,0 +1,55 @@
+# Example configuration for Instance A (WebSocket Server role)
+# Place in configuration.yaml or packages/peer_link.yaml
+# Store the 256-bit shared secret in secrets.yaml:
+#   peer_b_token: "<output of: python3 -c 'import secrets; print(secrets.token_urlsafe(32))'>"
+
+peer_link:
+  peers:
+    instance_b:
+      role: server
+      secret: !secret peer_b_token
+      # Set true ONLY if traffic travels inside an encrypted WireGuard/Tailscale VPN
+      # without HTTPS reverse-proxy termination (X-Forwarded-Proto: https).
+      allow_insecure_ws: false
+      # Prefix for entities imported from instance_b (set "" for no prefix)
+      entity_prefix: cabin
+
+      # Owner-side export policy: what Instance B is allowed to read/control/execute
+      exports:
+        - entity_id: alarm_control_panel.jablotron_house
+          mode: read_only
+          attributes: [changed_by]
+
+        - entity_id: light.hallway
+          mode: read_write
+          allowed_services:
+            turn_on: [brightness, color_temp_kelvin]
+            turn_off: []
+
+        - entity_id: climate.living_room
+          mode: read_write
+          allowed_services:
+            set_temperature: [temperature]
+            set_hvac_mode: [hvac_mode]
+          bounds:
+            temperature: { min: 16.0, max: 24.0 }
+
+        - entity_id: cover.garage_door
+          mode: read_write
+          allowed_services:
+            open_cover: []
+            close_cover: []
+            stop_cover: []
+            set_cover_position: [position]
+          bounds:
+            position: { min: 0, max: 100 }
+
+        - entity_id: automation.night_mode_sync
+          mode: execute
+          force_skip_condition: false
+
+      # Consumer-side filter: what Instance A accepts from Instance B
+      imports:
+        include: ["sensor.*", "binary_sensor.*", "switch.cabin_*"]
+        exclude: ["sensor.*_debug"]
+        allowed_modes: [read_only, read_write, execute]

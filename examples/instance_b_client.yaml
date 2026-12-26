@@ -1,0 +1,33 @@
+# Example configuration for Instance B (WebSocket Client role)
+# Connects out to Instance A's /api/peer_link/ws endpoint over WSS.
+# Once connected, states and commands flow symmetrically in both directions.
+
+peer_link:
+  peers:
+    instance_a:
+      role: client
+      # The peer ID Instance A expects in the X-Peer-Id header
+      client_id: instance_b
+      url: wss://instance-a.example.com/api/peer_link/ws
+      secret: !secret peer_b_token
+      allow_insecure_ws: false
+      entity_prefix: home
+
+      # What Instance B exports back to Instance A
+      exports:
+        - entity_id: sensor.cabin_temperature
+          mode: read_only
+
+        - entity_id: binary_sensor.cabin_front_door
+          mode: read_only
+
+        - entity_id: switch.cabin_heater
+          mode: read_write
+          allowed_services:
+            turn_on: []
+            turn_off: []
+
+      # Consumer-side filter: import everything Instance A shares
+      imports:
+        include: ["*"]
+        exclude: []
