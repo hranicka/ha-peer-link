@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Přidat propojení Peer Link",
+        "description": "Nastavte bezpečné obousměrné spojení s jinou instancí Home Assistant. Po přidání můžete sdílené entity pohodlně spravovat v panelu Peer Link v postranním menu. {error_detail}",
+        "data": {
+          "peer_id": "ID protistrany (místní název vzdáleného HA)",
+          "role": "Role připojení",
+          "secret": "Sdílený 256bitový klíč (min. 32 znaků)",
+          "url": "Vzdálená WebSocket URL (jen pro klienta, např. wss://peer.example.cz/api/peer_link/ws)",
+          "client_id": "ID klienta v hlavičce X-Peer-Id (volitelné, výchozí je ID protistrany)",
+          "allow_insecure_ws": "Povolit nešifrované ws:// (pouze pro WireGuard/Tailscale VPN nebo lokální síť)",
+          "entity_prefix": "Předpona názvu importovaných entit (výchozí je ID protistrany)"
+        }
+      }
+    },
+    "error": {
+      "invalid_config": "Neplatná konfigurace: {error_detail}"
+    },
+    "abort": {
+      "already_configured": "Protistrana s tímto ID je již nakonfigurována."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Nastavení Peer Link",
+        "description": "Tip: Sdílené i přijímané entity a YAML konfiguraci můžete pohodlně spravovat také v panelu Peer Link v postranním menu.",
+        "menu_options": {
+          "connection": "Nastavení připojení a pojmenování",
+          "add_export": "Přidat nebo upravit sdílenou entitu",
+          "remove_export": "Odebrat sdílené entity",
+          "imports": "Filtr příjmu z protistrany"
+        }
+      },
+      "connection": {
+        "title": "Nastavení připojení",
+        "description": "Upravte parametry připojení, sdílený klíč nebo předponu entit (ponechte prázdné bez předpony). {error_detail}",
+        "data": {
+          "role": "Role připojení",
+          "secret": "Nový sdílený 256bitový klíč (ponechte prázdné pro zachování stávajícího)",
+          "url": "Vzdálená WebSocket URL (jen pro klienta)",
+          "client_id": "ID klienta v hlavičce X-Peer-Id (volitelné)",
+          "allow_insecure_ws": "Povolit nešifrované ws:// (pouze VPN/LAN)",
+          "entity_prefix": "Předpona názvu importovaných entit (prázdné = bez předpony)"
+        }
+      },
+      "add_export": {
+        "title": "Přidat nebo upravit sdílenou entitu",
+        "description": "Zpřístupněte lokální entitu této protistraně podle přísných pravidel výchozího zákazu. Pro režim čtení a ovládání můžete ponechat povolené akce prázdné pro bezpečné výchozí nastavení, nebo zadat JSON mapu akcí a parametrů. {error_detail}",
+        "data": {
+          "entity_id": "Lokální entita ke sdílení",
+          "mode": "Režim přístupu",
+          "attributes": "Povolené atributy (oddělené čárkou, např. changed_by)",
+          "allowed_services": "Povolené akce v JSON (jen pro čtení a ovládání; volitelné)",
+          "bounds": "Číselné limity v JSON (jen pro čtení a ovládání; volitelná mapa min/max)",
+          "allow_skip_condition": "Povolit protistraně přeskočit podmínky automatizace (nedoporučeno)"
+        }
+      },
+      "remove_export": {
+        "title": "Odebrat sdílené entity",
+        "description": "Vyberte sdílené entity, kterým chcete zrušit přístup pro tuto protistranu.",
+        "data": {
+          "exports": "Sdílené entity k odebrání"
+        }
+      },
+      "imports": {
+        "title": "Filtr příjmu z protistrany",
+        "description": "Určete, které entity nabízené protistranou se mají vytvořit lokálně. {error_detail}",
+        "data": {
+          "include": "Vzory pro příjem (oddělené čárkou, např. * nebo sensor.teplota_*, light.chodba)",
+          "exclude": "Vzory k vyloučení (oddělené čárkou, např. sensor.*_debug)",
+          "allowed_modes": "Povolené režimy sdílení k příjmu"
+        }
+      }
+    },
+    "error": {
+      "invalid_config": "Neplatná konfigurace: {error_detail}",
+      "anti_loop": "Ochrana proti smyčce: {error_detail}"
+    },
+    "abort": {
+      "yaml_managed": "Toto propojení je spravováno v configuration.yaml. Upravte YAML a zavolejte akci peer_link.reload.",
+      "no_exports": "Pro tuto protistranu zatím nejsou sdíleny žádné entity."
+    }
+  },
+  "selector": {
+    "role": {
+      "options": {
+        "server": "Server (přijímá příchozí spojení)",
+        "client": "Klient (připojuje se na vzdálený server)"
+      }
+    },
+    "mode": {
+      "options": {
+        "read_only": "Jen pro čtení",
+        "read_write": "Čtení a ovládání",
+        "execute": "Spustit (jednorázové tlačítko)"
+      }
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Znovu načíst YAML protistrany",
+      "description": "Znovu načte definice protistran a pravidel Peer Link z configuration.yaml bez restartu Home Assistant."
+    }
+  }
+}

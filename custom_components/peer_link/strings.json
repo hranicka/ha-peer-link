@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add Peer Link connection",
-        "description": "Configure a secure bidirectional link with another Home Assistant instance. {error_detail}",
+        "description": "Configure a secure bidirectional link with another Home Assistant instance. After setup, open the Peer Link panel in the sidebar for visual management of shared entities. {error_detail}",
         "data": {
           "peer_id": "Peer ID (local name for the remote HA)",
           "role": "Connection role",
@@ -26,6 +26,7 @@
     "step": {
       "init": {
         "title": "Configure Peer Link",
+        "description": "Tip: You can also manage exports, incoming entities, and YAML snippets visually in the Peer Link sidebar panel.",
         "menu_options": {
           "connection": "Connection & naming settings",
           "add_export": "Add or update exported entity",
@@ -81,6 +82,27 @@
     "abort": {
       "yaml_managed": "This peer is managed in configuration.yaml. Edit your YAML and call peer_link.reload.",
       "no_exports": "No entities are currently exported to this peer."
+    }
+  },
+  "selector": {
+    "role": {
+      "options": {
+        "server": "Server (accept incoming peer connections)",
+        "client": "Client (connect to remote server)"
+      }
+    },
+    "mode": {
+      "options": {
+        "read_only": "Read only",
+        "read_write": "Read & Control",
+        "execute": "Execute (one-shot button)"
+      }
+    }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload YAML peers",
+      "description": "Reload Peer Link peer definitions and policies from configuration.yaml without restarting Home Assistant."
     }
   }
 }

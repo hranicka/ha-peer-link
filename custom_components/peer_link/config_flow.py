@@ -81,6 +81,7 @@ def _connection_schema(
             selector.SelectSelectorConfig(
                 options=list(VALID_ROLES),
                 mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key="role",
             )
         )
     )
@@ -339,6 +340,7 @@ class PeerLinkOptionsFlow(OptionsFlow):
                     selector.SelectSelectorConfig(
                         options=list(VALID_MODES),
                         mode=selector.SelectSelectorMode.DROPDOWN,
+                        translation_key="mode",
                     )
                 ),
                 vol.Optional(CONF_ATTRIBUTES, default=""): selector.TextSelector(),
@@ -435,6 +437,7 @@ class PeerLinkOptionsFlow(OptionsFlow):
                         options=list(VALID_MODES),
                         multiple=True,
                         mode=selector.SelectSelectorMode.LIST,
+                        translation_key="mode",
                     )
                 ),
             }
