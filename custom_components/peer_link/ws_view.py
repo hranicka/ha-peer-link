@@ -58,18 +58,37 @@ def _is_trusted_proxy(remote_ip: str | None, trusted_proxies: Any) -> bool:
     return False
 
 
-def _is_request_secure(request: web.Request, trusted_proxies: Any = None) -> bool:
-    """Return True if request is TLS-encrypted or forwarded by a trusted HTTPS proxy.
+def _get_direct_peer_ip(request: web.Request) -> str | None:
+    """Return the direct TCP peer IP (proxy IP if behind a reverse proxy).
 
-    Never trusts X-Forwarded-Proto from untrusted remote IPs (prevents header spoofing).
+    HA's forwarded middleware rewrites `request.remote` to the client's IP from
+    X-Forwarded-For, so checking proxy trust must inspect the underlying TCP
+    socket peer address first.
+    """
+    transport = getattr(request, "transport", None)
+    if transport is not None:
+        peername = transport.get_extra_info("peername")
+        if isinstance(peername, (tuple, list)) and peername:
+            return str(peername[0])
+    return request.remote
+
+
+def _is_request_secure(request: web.Request, trusted_proxies: Any = None) -> bool:
+    """Return True if request is TLS-encrypted or forwarded by a trusted HTTPS/WSS proxy.
+
+    Never trusts X-Forwarded-Proto from untrusted TCP peers (prevents header spoofing).
     """
     if request.secure:
         return True
-    if not _is_trusted_proxy(request.remote, trusted_proxies):
+    scheme = getattr(request, "scheme", "")
+    if isinstance(scheme, str) and scheme.lower() in ("https", "wss"):
+        return True
+    direct_ip = _get_direct_peer_ip(request)
+    if not _is_trusted_proxy(direct_ip, trusted_proxies):
         return False
     forwarded_proto = request.headers.get("X-Forwarded-Proto", "")
     first_proto = forwarded_proto.split(",", 1)[0].strip().lower()
-    return first_proto == "https"
+    return first_proto in ("https", "wss")
 
 
 class _AuthFailureRateLimiter:
@@ -176,10 +195,13 @@ class PeerLinkWebSocketView(HomeAssistantView):
         ):
             _LOGGER.warning(
                 "Rejected non-TLS Peer Link connection for peer %s from %s "
-                "(terminate TLS via a trusted proxy with X-Forwarded-Proto: https "
-                "or enable allow_insecure_ws for WireGuard/Tailscale VPN)",
+                "(direct_peer=%s scheme=%s xfp=%r; terminate TLS via a trusted proxy "
+                "with X-Forwarded-Proto: https/wss or enable allow_insecure_ws for VPN)",
                 peer_id,
                 remote_ip,
+                _get_direct_peer_ip(request),
+                getattr(request, "scheme", None),
+                request.headers.get("X-Forwarded-Proto"),
             )
             return web.Response(status=403, text="TLS required")
 

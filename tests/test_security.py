@@ -53,13 +53,29 @@ def test_trusted_proxy_check_blocks_spoofed_forwarded_proto() -> None:
         is True
     )
 
-    # Loopback local reverse proxy IS accepted
+    # Loopback local reverse proxy IS accepted (both https and wss headers)
     loopback_req = SimpleNamespace(
         secure=False,
+        scheme="http",
         remote="127.0.0.1",
         headers={"X-Forwarded-Proto": "https"},
     )
     assert ws_view_mod._is_request_secure(loopback_req, trusted_proxies=None) is True
+
+    # Remote public client IP behind a trusted LAN proxy (TCP peername is proxy IP)
+    proxied_wss_req = SimpleNamespace(
+        secure=False,
+        scheme="http",
+        remote="85.160.10.20",
+        transport=SimpleNamespace(get_extra_info=lambda k: ("192.168.50.10", 54321)),
+        headers={"X-Forwarded-Proto": "wss"},
+    )
+    assert (
+        ws_view_mod._is_request_secure(
+            proxied_wss_req, trusted_proxies=[ipaddress.ip_network("192.168.50.0/24")]
+        )
+        is True
+    )
 
 
 def test_protocol_rejects_oversized_manifest() -> None:

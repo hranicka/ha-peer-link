@@ -2,6 +2,12 @@
 
 All notable changes to **Peer Link** (`custom_components/peer_link`) are documented here.
 
+## 0.1.3 - 2026-12-26
+
+### Fixed
+
+- Fixed reverse-proxy WebSocket TLS detection in `ws_view.py`: inspect the direct TCP socket peer address (`peername`) instead of rewritten `request.remote` when checking `trusted_proxies`, and accept both `https` and `wss` schemes / `X-Forwarded-Proto` headers.
+
 ## 0.1.2 - 2026-12-26
 
 ### Fixed
